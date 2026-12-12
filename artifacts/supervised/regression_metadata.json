@@ -1,0 +1,45 @@
+{
+  "task": "regression",
+  "best_model": "Random Forest (tuned)",
+  "selection_metric": "Val_RMSE",
+  "calibrated": false,
+  "train_rows": 41952,
+  "test_rows": 10530,
+  "test_start": "2025-11-20",
+  "test_start_target_date": "2025-11-20",
+  "features": [
+    "Close_Log",
+    "Open_Ratio",
+    "High_Ratio",
+    "Low_Ratio",
+    "Volume_Log",
+    "Return_1",
+    "Return_2",
+    "Return_5",
+    "Return_10",
+    "MA5_Ratio",
+    "MA20_Ratio",
+    "Volatility_5",
+    "Volatility_20",
+    "Range_Ratio",
+    "RSI_14",
+    "BB_Position_20",
+    "Volume_Ratio_5_20",
+    "Market_Median_Return_1",
+    "Relative_Return_1",
+    "Ticker"
+  ],
+  "target": "Target_Next_Return",
+  "tuning": {
+    "best_params": {
+      "model__max_depth": 5,
+      "model__max_features": 0.8,
+      "model__min_samples_leaf": 8,
+      "model__n_estimators": 60
+    },
+    "best_cv_score": -0.02071871092257294
+  },
+  "split_method": "chronological by Target_Next_Date; internal validation selects best_model",
+  "knn_training_sample_max": 3500,
+  "source_note": "Packaged history is identified as CafeF, not Vietstock. Verify price basis and corporate actions."
+}

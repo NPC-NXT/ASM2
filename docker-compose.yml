@@ -1,0 +1,14 @@
+services:
+  hose-analytics:
+    build: .
+    container_name: hose-analytics-studio
+    ports:
+      - "8501:8501"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./logs:/app/logs
+    restart: unless-stopped
