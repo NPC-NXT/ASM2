@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pandas as pd
-import plotly.express as px
 import streamlit as st
 
 from src.dashboard_ui import (
@@ -10,14 +9,22 @@ from src.dashboard_ui import (
     render_page_header,
     render_section_heading,
     render_segmented_bar,
-    style_plotly_fig,
 )
 from src.data.cache import load_processed_cached
+from src.echarts_charts import render_echarts_bar, render_echarts_boxplot
+from src.i18n import tr
+
+_prefs = st.session_state.get("user_prefs") or {}
+_lang = "en" if str(_prefs.get("language", "vi")).lower() == "en" else "vi"
 
 render_page_header(
     "RECORDS / DATA QUALITY",
-    "Chất lượng dữ liệu",
-    "Kiểm tra độ đầy đủ, tính nhất quán OHLC và các điểm cần rà soát trước khi diễn giải kết quả mô hình.",
+    tr("Chất lượng dữ liệu", "Data Quality", _lang),
+    tr(
+        "Kiểm tra độ đầy đủ, tính nhất quán OHLC và các điểm cần rà soát trước khi diễn giải kết quả mô hình.",
+        "Inspect completeness, OHLC consistency, and anomalies before interpreting analytical models.",
+        _lang,
+    ),
 )
 
 try:
@@ -47,32 +54,32 @@ flagged_rows = len(df) - clean_rows
 render_kpi_grid([
     {
         "icon": "database",
-        "label": "Tổng bản ghi",
+        "label": tr("Tổng bản ghi", "Total rows", _lang),
         "value": f"{len(df):,}",
-        "delta": f"{df['Ticker'].nunique()} mã",
+        "delta": tr(f"{df['Ticker'].nunique()} mã", f"{df['Ticker'].nunique()} stocks", _lang),
         "delta_tone": "neu",
-        "caption": "trong bộ Processed",
+        "caption": tr("trong bộ Processed", "in Processed dataset", _lang),
     },
     {
         "icon": "shield",
-        "label": "Độ đầy đủ dữ liệu",
+        "label": tr("Độ đầy đủ dữ liệu", "Data completeness", _lang),
         "value": f"{completeness_pct:.2f}%",
-        "delta": f"{clean_rows:,} dòng sạch",
+        "delta": tr(f"{clean_rows:,} dòng sạch", f"{clean_rows:,} clean rows", _lang),
         "delta_tone": "pos",
-        "caption": "không vi phạm OHLC/trùng",
+        "caption": tr("không vi phạm OHLC/trùng", "valid OHLC & unique keys", _lang),
         "variant": "mint",
     },
     {
         "icon": "activity",
-        "label": "Ô giá trị thiếu",
+        "label": tr("Ô giá trị thiếu", "Missing cells", _lang),
         "value": f"{missing_cells:,}",
-        "caption": f"trên {total_cells:,} ô dữ liệu",
+        "caption": tr(f"trên {total_cells:,} ô dữ liệu", f"out of {total_cells:,} cells", _lang),
     },
     {
         "icon": "layers",
-        "label": "Cờ cần rà soát",
+        "label": tr("Cờ cần rà soát", "Review flags", _lang),
         "value": f"{int(bad_ohlc.sum()) + int(dup_mask.sum()):,}",
-        "delta": f"{int(bad_ohlc.sum())} OHLC · {int(dup_mask.sum())} trùng",
+        "delta": tr(f"{int(bad_ohlc.sum())} OHLC · {int(dup_mask.sum())} trùng", f"{int(bad_ohlc.sum())} OHLC · {int(dup_mask.sum())} dup", _lang),
         "delta_tone": "neg" if (bad_ohlc.any() or dup_mask.any()) else "pos",
         "caption": "",
     },
@@ -80,24 +87,24 @@ render_kpi_grid([
 
 q = pd.DataFrame([
     {
-        "Kiểm tra": "Missing values",
-        "Số lượng": missing_cells,
-        "Diễn giải": "Ô thiếu; xem chi tiết theo cột bên dưới.",
+        tr("Kiểm tra", "Check", _lang): "Missing values",
+        tr("Số lượng", "Count", _lang): missing_cells,
+        tr("Diễn giải", "Details", _lang): tr("Ô thiếu; xem chi tiết theo cột bên dưới.", "Missing cells; see column breakdown below.", _lang),
     },
     {
-        "Kiểm tra": "Duplicate Ticker-Date",
-        "Số lượng": int(dup_mask.sum()),
-        "Diễn giải": "Các dòng thuộc khóa mã-ngày trùng; cần đối chiếu.",
+        tr("Kiểm tra", "Check", _lang): "Duplicate Ticker-Date",
+        tr("Số lượng", "Count", _lang): int(dup_mask.sum()),
+        tr("Diễn giải", "Details", _lang): tr("Các dòng thuộc khóa mã-ngày trùng; cần đối chiếu.", "Duplicate Ticker+Date pairs requiring review.", _lang),
     },
     {
-        "Kiểm tra": "OHLC range flags",
-        "Số lượng": int(bad_ohlc.sum()),
-        "Diễn giải": "Open/Close nằm ngoài High-Low hoặc High/Low không nhất quán.",
+        tr("Kiểm tra", "Check", _lang): "OHLC range flags",
+        tr("Số lượng", "Count", _lang): int(bad_ohlc.sum()),
+        tr("Diễn giải", "Details", _lang): tr("Open/Close nằm ngoài High-Low hoặc High/Low không nhất quán.", "Open/Close outside High-Low range.", _lang),
     },
     {
-        "Kiểm tra": "Volume âm",
-        "Số lượng": int(neg_volume.sum()),
-        "Diễn giải": "Volume âm là bất thường cần kiểm tra.",
+        tr("Kiểm tra", "Check", _lang): tr("Volume âm", "Negative Volume", _lang),
+        tr("Số lượng", "Count", _lang): int(neg_volume.sum()),
+        tr("Diễn giải", "Details", _lang): tr("Volume âm là bất thường cần kiểm tra.", "Negative trading volume anomaly.", _lang),
     },
 ])
 
@@ -105,21 +112,21 @@ top_left, top_right = st.columns([1.3, 1], gap="large")
 with top_left:
     with st.container(border=True):
         render_section_heading(
-            "Tỷ lệ bản ghi đạt chuẩn",
-            "Phân bổ bản ghi vượt qua toàn bộ kiểm tra cơ bản so với các bản ghi gắn cờ.",
+            tr("Tỷ lệ bản ghi đạt chuẩn", "Clean Record Ratio", _lang),
+            tr("Phân bổ bản ghi vượt qua toàn bộ kiểm tra cơ bản so với các bản ghi gắn cờ.", "Share of rows passing checks vs flagged records.", _lang),
             stat=f"{(clean_rows / max(len(df), 1)) * 100:.2f}%",
         )
         render_segmented_bar(
             segments=[
-                ("Đạt kiểm tra", clean_rows, "#F15A29"),
-                ("Gắn cờ OHLC", int(bad_ohlc.sum()), "#10B981"),
-                ("Trùng / Volume âm", int(dup_mask.sum()) + int(neg_volume.sum()), "#F59E0B"),
+                (tr("Đạt kiểm tra", "Passed", _lang), clean_rows, "#F15A29"),
+                (tr("Gắn cờ OHLC", "OHLC Flagged", _lang), int(bad_ohlc.sum()), "#10B981"),
+                (tr("Trùng / Volume âm", "Dup / Neg Vol", _lang), int(dup_mask.sum()) + int(neg_volume.sum()), "#F59E0B"),
             ],
             legend_rows=[
-                ("Bản ghi đạt chuẩn", f"{clean_rows:,}", "#F15A29"),
-                ("Vi phạm OHLC", f"{int(bad_ohlc.sum()):,}", "#10B981"),
-                ("Khóa mã-ngày trùng", f"{int(dup_mask.sum()):,}", "#F59E0B"),
-                ("Volume âm", f"{int(neg_volume.sum()):,}", "#DC2626"),
+                (tr("Bản ghi đạt chuẩn", "Clean records", _lang), f"{clean_rows:,}", "#F15A29"),
+                (tr("Vi phạm OHLC", "OHLC violations", _lang), f"{int(bad_ohlc.sum()):,}", "#10B981"),
+                (tr("Khóa mã-ngày trùng", "Duplicate keys", _lang), f"{int(dup_mask.sum()):,}", "#F59E0B"),
+                (tr("Volume âm", "Negative volume", _lang), f"{int(neg_volume.sum()):,}", "#DC2626"),
             ],
         )
         st.space("small")
@@ -133,8 +140,8 @@ with top_left:
 with top_right:
     with st.container(border=True):
         render_section_heading(
-            "Giá trị thiếu theo trường",
-            "Kiểm tra số lượng ô trống trên từng cột dữ liệu.",
+            tr("Giá trị thiếu theo trường", "Missing Values by Column", _lang),
+            tr("Kiểm tra số lượng ô trống trên từng cột dữ liệu.", "Empty cell count across dataset fields.", _lang),
         )
         st.dataframe(
             missing,
@@ -143,7 +150,7 @@ with top_right:
             alt="Số lượng giá trị thiếu theo từng trường dữ liệu",
         )
         st.download_button(
-            "Tải báo cáo kiểm tra nhanh CSV",
+            tr("Tải báo cáo kiểm tra nhanh CSV", "Download quality summary CSV", _lang),
             q.to_csv(index=False).encode("utf-8-sig"),
             "data_quality_summary.csv",
             "text/csv",
@@ -157,46 +164,40 @@ cov_col, vol_col = st.columns([1, 1], gap="large")
 with cov_col:
     with st.container(border=True):
         render_section_heading(
-            "Độ phủ theo mã",
-            "Số dòng trong dữ liệu hiện có; không tự kết luận phiên thiếu nếu chưa có lịch giao dịch chuẩn.",
+            tr("Độ phủ theo mã", "Observations by Ticker", _lang),
+            tr("Số dòng trong dữ liệu hiện có; không tự kết luận phiên thiếu nếu chưa có lịch giao dịch chuẩn.", "Row count per stock in active research dataset.", _lang),
         )
-        coverage = df.groupby("Ticker").size().sort_values().reset_index(name="Số quan sát")
-        fig = px.bar(
+        obs_col = tr("Số quan sát", "Observations", _lang)
+        coverage = df.groupby("Ticker").size().sort_values().reset_index(name=obs_col)
+        n_cov = len(coverage)
+        bar_cols = ["#F15A29" if i >= n_cov - 5 else "#18181B" for i in range(n_cov)]
+        render_echarts_bar(
             coverage,
-            x="Số quan sát",
-            y="Ticker",
-            orientation="h",
-            color="Số quan sát",
-            color_continuous_scale=["#FFE4DA", "#FF7B52", "#F15A29", "#18181B"],
-        )
-        fig.update_traces(marker_cornerradius=4)
-        style_plotly_fig(fig, height=540, show_legend=False)
-        fig.update_layout(coloraxis_showscale=False)
-        st.plotly_chart(
-            fig,
-            width="stretch",
+            category_col="Ticker",
+            value_col=obs_col,
+            horizontal=True,
+            colors=bar_cols,
+            height=max(540, 48 + 14 * n_cov),
+            x_title=obs_col,
+            value_name=obs_col,
+            value_formatter="%,d",
             alt="Biểu đồ thanh ngang số lượng quan sát lịch sử theo từng mã cổ phiếu",
+            key="dq_coverage_bar",
         )
 
 with vol_col:
     with st.container(border=True):
         render_section_heading(
-            "Phân phối khối lượng giao dịch",
-            "Biểu đồ hộp (boxplot) của Volume theo mã để phát hiện ngoại lệ.",
+            tr("Phân phối khối lượng giao dịch", "Volume Distribution", _lang),
+            tr("Biểu đồ hộp (boxplot) của Volume theo mã để phát hiện ngoại lệ.", "Volume boxplot by ticker to spot outliers.", _lang),
         )
-        fig_box = px.box(
+        render_echarts_boxplot(
             df,
-            x="Ticker",
-            y="Volume",
-            points=False,
-            color_discrete_sequence=["#F15A29"],
-        )
-        style_plotly_fig(fig_box, height=540, show_legend=False)
-        fig_box.update_xaxes(tickangle=-90)
-        st.plotly_chart(
-            fig_box,
-            width="stretch",
+            category_col="Ticker",
+            value_col="Volume",
+            height=max(540, 48 + 14 * n_cov),
             alt="Biểu đồ boxplot phân phối khối lượng giao dịch theo từng mã cổ phiếu",
+            key="dq_volume_boxplot",
         )
 
 if bad_ohlc.any():

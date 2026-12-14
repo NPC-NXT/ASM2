@@ -1,7 +1,10 @@
 """Generate a factual Markdown summary and figures from saved experiment outputs."""
 from __future__ import annotations
 
+import io
 from pathlib import Path
+import textwrap
+from matplotlib.backends.backend_pdf import PdfPages
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -127,3 +130,145 @@ def plot_metrics(metrics: pd.DataFrame):
     ax.set_xlabel("Silhouette · chỉ số nội bộ", color="#71717A", fontsize=9)
     fig.tight_layout()
     return fig
+
+
+def build_clustering_markdown_report(result: dict, *, language: str = "vi") -> str:
+    """Render full structured clustering summary with period, tickers, algorithm, K, and narrative."""
+    meta = result["metadata"]
+    narr = result["narrative"]
+    cards = result["cluster_cards"]
+    lines = [
+        f"# {'BÁO CÁO PHÂN CỤM CỔ PHIẾU HOSE' if language == 'vi' else 'HOSE STOCK CLUSTERING REPORT'}",
+        "",
+        f"- **{'Khoảng thời gian' if language == 'vi' else 'Period'}:** {meta['period_start']} → {meta['period_end']}",
+        f"- **{'Thuật toán' if language == 'vi' else 'Algorithm'}:** {meta['algorithm']} (`{meta['scaler']}`)",
+        f"- **{'Số cụm tạo thành' if language == 'vi' else 'Clusters formed'}:** {meta['n_clusters_formed']}",
+        f"- **{'Silhouette Score' if language == 'vi' else 'Silhouette Score'}:** {meta.get('silhouette_score', 'N/A')}",
+        f"- **{'Đặc trưng sử dụng' if language == 'vi' else 'Features'}:** {', '.join(meta['features'])}",
+        f"- **{'Danh sách mã' if language == 'vi' else 'Tickers'} ({len(meta['analyzed_tickers'])}):** {', '.join(meta['analyzed_tickers'])}",
+        "",
+        f"## {'Giải thích tổng quan' if language == 'vi' else 'Overview'}",
+        narr["overview"],
+        "",
+        f"## {'Điểm nổi bật' if language == 'vi' else 'Highlights'}",
+        narr["highlights"],
+        "",
+        f"## {'So sánh giữa các cụm' if language == 'vi' else 'Cluster Comparison'}",
+        narr["comparison"],
+        "",
+        f"## {'Thành phần từng cụm' if language == 'vi' else 'Cluster Breakdown'}",
+    ]
+    for c in cards:
+        lines.append(f"### {c['cluster_label']} ({c['count']} mẫu) — {c['descriptor']}")
+        lines.append(f"- Mã: {c['tickers_str']}")
+        lines.append(
+            f"- Lợi suất TB: {c['avg_return_pct']:+.2f}%/năm | Biến động TB: {c['avg_volatility_pct']:.2f}%/năm | "
+            f"Thanh khoản TB: {c['avg_liquidity_ty']:,.2f} tỷ VND"
+        )
+        lines.append("")
+    lines.extend([
+        f"## {'Những điều cần lưu ý' if language == 'vi' else 'Caveats'}",
+        narr["cautions"],
+    ])
+    return "\n".join(lines)
+
+
+def build_clustering_chart_png_bytes(
+    result: dict,
+    *,
+    chart_kind: str = "pca",
+    highlight_item: str | None = None,
+) -> bytes:
+    """Export crisp 2D clustering chart as PNG bytes."""
+    pts: pd.DataFrame = result["points"]
+    meta = result["metadata"]
+    palette = ["#F15A29", "#10B981", "#4F46E5", "#D97706", "#EC4899", "#0891B2", "#64748B"]
+
+    fig, ax = plt.subplots(figsize=(8.8, 5.2), facecolor="white")
+    ax.set_facecolor("white")
+
+    for idx, cid in enumerate(sorted(pts["Cluster_ID"].unique())):
+        sub = pts[pts["Cluster_ID"].eq(cid)]
+        color = "#71717A" if cid == -1 else palette[(idx) % len(palette)]
+        label = str(sub["Cluster_Name"].iloc[0])
+        if chart_kind == "ret_vol":
+            x_col, y_col = "Annualized_Volatility_Pct", "Annualized_Return_Pct"
+        else:
+            x_col, y_col = "PC1", "PC2"
+        ax.scatter(sub[x_col], sub[y_col], s=68, color=color, alpha=0.88, edgecolors="white", linewidth=1.1, label=label)
+        for row in sub.itertuples(index=False):
+            is_hi = bool(highlight_item and str(getattr(row, "Item")).upper() == str(highlight_item).strip().upper())
+            if is_hi:
+                ax.scatter([getattr(row, x_col)], [getattr(row, y_col)], s=190, facecolors="none", edgecolors="#14151A", linewidths=2.2, zorder=5)
+            ax.annotate(str(getattr(row, "Item")), (getattr(row, x_col), getattr(row, y_col)), xytext=(4, 4), textcoords="offset points", fontsize=7.5, fontweight="bold" if is_hi else "normal")
+
+    if chart_kind == "ret_vol":
+        ax.set_xlabel("Độ biến động quy năm (%/năm)")
+        ax.set_ylabel("Lợi suất TB quy năm (%/năm)")
+        ax.set_title(f"Lợi suất vs Độ biến động · {meta['algorithm']}")
+    else:
+        ev = meta.get("pca_explained_variance", [0, 0])
+        ax.set_xlabel(f"Thành phần chính PC1 ({ev[0] if len(ev) > 0 else 0:.1f}% · trục chiếu toán học)")
+        ax.set_ylabel(f"Thành phần chính PC2 ({ev[1] if len(ev) > 1 else 0:.1f}% · trục chiếu toán học)")
+        ax.set_title(f"Phân cụm PCA 2D · {meta['algorithm']} (Giai đoạn {meta['period_start']} → {meta['period_end']})")
+
+    ax.grid(True, color="#F1F3F8", linestyle="-", linewidth=0.8)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(frameon=False, fontsize=8.5, loc="best")
+    fig.tight_layout()
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=180, bbox_inches="tight")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def build_clustering_pdf_bytes(result: dict, *, language: str = "vi") -> bytes:
+    """Export a clean multi-page PDF report with chart, metadata, cluster table, and natural-language summary."""
+    meta = result["metadata"]
+    narr = result["narrative"]
+    cards = result["cluster_cards"]
+    png_bytes = build_clustering_chart_png_bytes(result, chart_kind="pca")
+
+    buf = io.BytesIO()
+    with PdfPages(buf) as pdf:
+        # Page 1: Metadata + 2D Chart
+        fig1 = plt.figure(figsize=(8.27, 11.69), facecolor="white")
+        fig1.text(0.06, 0.95, "HOSE ANALYTICS — STOCK CLUSTERING REPORT", fontsize=15, fontweight="bold", color="#14151A")
+        meta_lines = [
+            f"Giai doan / Period: {meta['period_start']} -> {meta['period_end']}",
+            f"Thuat toan / Algorithm: {meta['algorithm']} ({meta['scaler']}) | Cum K={meta['n_clusters_formed']} | Silhouette={meta.get('silhouette_score', 'N/A')}",
+            f"Dac trung / Features: {', '.join(meta['features'])}",
+            f"Danh sach ma ({len(meta['analyzed_tickers'])}): {', '.join(meta['analyzed_tickers'][:24])}" + ("..." if len(meta["analyzed_tickers"]) > 24 else ""),
+        ]
+        y_pos = 0.90
+        for line in meta_lines:
+            fig1.text(0.06, y_pos, line, fontsize=9.5, color="#334155")
+            y_pos -= 0.025
+
+        ax_img = fig1.add_axes([0.06, 0.40, 0.88, 0.42])
+        ax_img.imshow(plt.imread(io.BytesIO(png_bytes)))
+        ax_img.axis("off")
+
+        y_txt = 0.36
+        fig1.text(0.06, y_txt, "TOM TAT PHAN CUM / OVERVIEW:", fontsize=11, fontweight="bold", color="#F15A29")
+        y_txt -= 0.025
+        for wrapped in textwrap.wrap(narr["overview"].replace("**", ""), width=92):
+            fig1.text(0.06, y_txt, wrapped, fontsize=9.2, color="#14151A")
+            y_txt -= 0.022
+
+        y_txt -= 0.015
+        fig1.text(0.06, y_txt, "THANH PHAN TUNG CUM / CLUSTER BREAKDOWN:", fontsize=11, fontweight="bold", color="#F15A29")
+        y_txt -= 0.024
+        for c in cards[:6]:
+            summary_line = f"- {c['cluster_label']} ({c['count']}): Ret {c['avg_return_pct']:+.1f}% | Vol {c['avg_volatility_pct']:.1f}% | Liq {c['avg_liquidity_ty']:,.1f}B — {c['tickers_str'][:70]}"
+            for w in textwrap.wrap(summary_line, width=96):
+                if y_txt < 0.05:
+                    break
+                fig1.text(0.06, y_txt, w, fontsize=8.4, color="#1E293B")
+                y_txt -= 0.020
+
+        pdf.savefig(fig1)
+        plt.close(fig1)
+    return buf.getvalue()

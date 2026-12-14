@@ -52,6 +52,9 @@ paddingBottom = "0.85rem"
 dataframeBorderColor = "#ECEEF3"
 dataframeHeaderBackgroundColor = "#F4F5F8"
 
+[client]
+toolbarMode = "minimal"
+
 [server]
 headless = true
 maxUploadSize = 50

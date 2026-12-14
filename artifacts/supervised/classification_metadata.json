@@ -30,15 +30,7 @@
     "Ticker"
   ],
   "target": "Target_Direction",
-  "tuning": {
-    "best_params": {
-      "model__max_depth": 8,
-      "model__max_features": 0.8,
-      "model__min_samples_leaf": 16,
-      "model__n_estimators": 120
-    },
-    "best_cv_score": 0.374415747529318
-  },
+  "tuning": null,
   "split_method": "chronological by Target_Next_Date; internal validation selects best_model",
   "knn_training_sample_max": 3500,
   "source_note": "Packaged history is identified as CafeF, not Vietstock. Verify price basis and corporate actions."

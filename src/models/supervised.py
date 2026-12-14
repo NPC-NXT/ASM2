@@ -620,3 +620,101 @@ def predict_new_rows(raw: pd.DataFrame, task: str, ticker: str | None = None):
         if hasattr(model, "predict_proba"):
             out["Probability_Up"] = model.predict_proba(frame[model_features])[:, 1]
     return out
+
+
+def walk_forward_backtest_summary(
+    predictions: pd.DataFrame,
+    task: str,
+    model_name: str | None = None,
+) -> pd.DataFrame:
+    """Summarize chronological out-of-sample prediction stability month by month."""
+    if predictions is None or predictions.empty:
+        return pd.DataFrame()
+    df = predictions.copy()
+    if model_name is not None:
+        df = df[df["Model"].eq(model_name)].copy()
+    if df.empty or "Target_Next_Date" not in df.columns:
+        return pd.DataFrame()
+
+    df["Month"] = pd.to_datetime(df["Target_Next_Date"], errors="coerce").dt.strftime("%Y-%m")
+    df = df.dropna(subset=["Month"])
+    rows: list[dict] = []
+    for month, grp in df.groupby("Month", sort=True):
+        if task == "regression" and {"Target_Next_Close", "Prediction"}.issubset(grp.columns):
+            err = pd.to_numeric(grp["Prediction"], errors="coerce") - pd.to_numeric(grp["Target_Next_Close"], errors="coerce")
+            rmse = float(np.sqrt(np.mean(err ** 2)))
+            mae = float(np.mean(np.abs(err)))
+            entry = {"Tháng": month, "Số mẫu": int(len(grp)), "RMSE": round(rmse, 4), "MAE": round(mae, 4)}
+            if {"Close", "Target_Next_Return"}.issubset(grp.columns):
+                pred_ret = grp["Prediction"] / grp["Close"] - 1.0
+                hit = ((pred_ret > 0) == (grp["Target_Next_Return"] > 0)).mean() * 100.0
+                entry["Đúng hướng (%)"] = round(float(hit), 2)
+            rows.append(entry)
+        elif task == "classification" and {"Target_Direction", "Prediction"}.issubset(grp.columns):
+            y_true = grp["Target_Direction"].astype(int)
+            y_pred = grp["Prediction"].astype(int)
+            acc = accuracy_score(y_true, y_pred) * 100.0
+            entry = {"Tháng": month, "Số mẫu": int(len(grp)), "Accuracy (%)": round(float(acc), 2)}
+            if "Probability_Up" in grp.columns:
+                entry["P(Tăng) TB"] = round(float(pd.to_numeric(grp["Probability_Up"], errors="coerce").mean()), 4)
+            rows.append(entry)
+    return pd.DataFrame(rows)
+
+
+def build_live_forecast_board(
+    raw: pd.DataFrame,
+    *,
+    price_multiplier: float = 1000.0,
+) -> pd.DataFrame:
+    """Combine saved regression & classification models to score latest Research Data rows across all tickers."""
+    reg_path = MODEL_DIR / "regression_best.joblib"
+    clf_path = MODEL_DIR / "classification_best.joblib"
+    if not reg_path.exists() and not clf_path.exists():
+        return pd.DataFrame()
+
+    frame = make_supervised_frame(raw, require_target=False)
+    if frame.empty:
+        return pd.DataFrame()
+    latest = frame.sort_values(["Ticker", "Date"], kind="stable").groupby("Ticker", as_index=False).last()
+    board = pd.DataFrame({
+        "Ticker": latest["Ticker"].astype(str),
+        "Ngày dữ liệu": pd.to_datetime(latest["Date"]).dt.strftime("%Y-%m-%d"),
+        "Đóng cửa gần nhất (VND)": np.round(latest["Close"].to_numpy() * price_multiplier, 0),
+    })
+
+    if reg_path.exists():
+        reg_model = joblib.load(reg_path)
+        reg_cols = list(reg_model.feature_names_in_) if hasattr(reg_model, "feature_names_in_") else (
+            NUMERIC if isinstance(reg_model.named_steps.get("model"), KNeighborsRegressor) else FEATURES
+        )
+        pred_ret = np.asarray(reg_model.predict(latest[reg_cols]), dtype=float)
+        board["Dự báo lợi suất (%)"] = np.round(pred_ret * 100.0, 2)
+        board["Giá mục tiêu t+1 (VND)"] = np.round(latest["Close"].to_numpy() * (1.0 + pred_ret) * price_multiplier, 0)
+
+    if clf_path.exists():
+        clf_model = joblib.load(clf_path)
+        clf_cols = list(clf_model.feature_names_in_) if hasattr(clf_model, "feature_names_in_") else (
+            NUMERIC if isinstance(getattr(clf_model, "named_steps", {}).get("model"), KNeighborsClassifier) else FEATURES
+        )
+        prob_up = np.asarray(clf_model.predict_proba(latest[clf_cols])[:, 1], dtype=float)
+        board["Xác suất tăng (%)"] = np.round(prob_up * 100.0, 1)
+
+    signals = []
+    for _, row in board.iterrows():
+        p_up = row.get("Xác suất tăng (%)")
+        exp_r = row.get("Dự báo lợi suất (%)")
+        if pd.notna(p_up) and pd.notna(exp_r):
+            if p_up >= 55.0 and exp_r > 0:
+                signals.append("TĂNG (Đồng thuận)")
+            elif p_up <= 45.0 and exp_r < 0:
+                signals.append("GIẢM (Đồng thuận)")
+            else:
+                signals.append("TRUNG TÍNH")
+        elif pd.notna(p_up):
+            signals.append("TĂNG" if p_up >= 55.0 else ("GIẢM" if p_up <= 45.0 else "TRUNG TÍNH"))
+        elif pd.notna(exp_r):
+            signals.append("TĂNG" if exp_r > 0.2 else ("GIẢM" if exp_r < -0.2 else "TRUNG TÍNH"))
+        else:
+            signals.append("CHƯA RÕ")
+    board["Tín hiệu tổng hợp"] = signals
+    return board.sort_values("Ticker").reset_index(drop=True)

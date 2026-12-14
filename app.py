@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+from html import escape
 import runpy
 from pathlib import Path
 import streamlit as st
 
+from src.account_views import render_account_header_widget
+from src.auth import (
+    AuthError,
+    AuthService,
+    OAUTH_PROVIDERS,
+    build_oauth_authorize_url,
+    exchange_oauth_code,
+    get_oauth_config,
+)
+from src.auth_ui import render_liquid_auth
 from src.dashboard_ui import apply_dashboard_style, render_top_bar
+from src.i18n import t
+from src.preferences import PreferencesService
 
 st.set_page_config(
     page_title="HOSE Analytics · Research Workspace",
@@ -25,6 +38,7 @@ NAV: dict[str, tuple[str, str, str, str]] = {
     "Analytics": ("pages/04_Phan_tich_du_lieu.py", "Intelligence", ":material/monitoring:", "Phân tích dữ liệu khám phá"),
     "Phân cụm": ("pages/05_Machine_Learning.py", "Intelligence", ":material/hub:", "Phân cụm doanh nghiệp (ML)"),
     "Dự báo & Paper Trading": ("pages/07_Mo_hinh.py", "Execution", ":material/account_balance_wallet:", "Mô hình dự báo & Paper Trading"),
+    "Stock Prediction Simulator": ("pages/09_Stock_Prediction_Simulator.py", "Execution", ":material/sports_esports:", "Stock Prediction Simulator · Tiền ảo theo giá thị trường"),
     "Settings": ("pages/08_Settings.py", "System", ":material/settings:", "Cài đặt hệ thống"),
 }
 
@@ -34,6 +48,7 @@ PRIMARY_RAIL = [
     "Analytics",
     "Phân cụm",
     "Dự báo & Paper Trading",
+    "Stock Prediction Simulator",
 ]
 SECONDARY_RAIL = [
     "Dữ liệu",
@@ -47,18 +62,284 @@ if "hose_nav" not in st.session_state or st.session_state.hose_nav not in NAV:
 if "global_horizon" not in st.session_state:
     st.session_state.global_horizon = "1 năm"
 
+st.session_state.setdefault("auth_user", None)
+st.session_state.setdefault("auth_session_token", "")
+st.session_state.setdefault("auth_mode", "login")
+st.session_state.setdefault("auth_error", "")
+st.session_state.setdefault("auth_notice", "")
+st.session_state.setdefault("_last_auth_nonce", None)
+st.session_state.setdefault("oauth_csrf_state", "")
+
+@st.cache_resource
+def _get_prefs_service() -> PreferencesService:
+    return PreferencesService()
+
+
+@st.cache_resource
+def _get_auth_service() -> AuthService:
+    return AuthService()
+
+
+prefs_svc = _get_prefs_service()
+if "auth_language" not in st.session_state:
+    st.session_state.auth_language = prefs_svc.load("guest_local").get("language", "vi")
+
+
+def _safe_secrets():
+    try:
+        return st.secrets
+    except Exception:
+        return None
+
+
+auth_service = _get_auth_service()
+
+# Handle OAuth callback when an already signed-in user connects Google ("action == 'link'")
+qp_code_top = st.query_params.get("code")
+qp_state_top = st.query_params.get("state")
+if st.session_state.auth_user and qp_code_top and qp_state_top and ":" in str(qp_state_top):
+    prov_top, tok_top = str(qp_state_top).split(":", 1)
+    try:
+        state_info = auth_service.consume_oauth_state_info(tok_top)
+        if (
+            state_info is None
+            or state_info["action"] != "link"
+            or state_info["link_user_id"] != int(st.session_state.auth_user["user_id"])
+            or prov_top not in OAUTH_PROVIDERS
+        ):
+            raise AuthError("Phiên liên kết tài khoản không hợp lệ hoặc đã hết hạn.")
+        cfg_top = get_oauth_config(prov_top, _safe_secrets())
+        if cfg_top is None:
+            raise AuthError("Thiếu cấu hình OAuth.")
+        prof_top = exchange_oauth_code(prov_top, str(qp_code_top), cfg_top)
+        st.session_state.auth_user = auth_service.link_oauth_provider(
+            int(st.session_state.auth_user["user_id"]),
+            provider=prof_top["provider"],
+            provider_user_id=prof_top["provider_user_id"],
+            provider_email=prof_top["email"],
+        )
+        st.query_params.clear()
+        st.session_state["oauth_link_notice"] = f"Đã kết nối thành công {OAUTH_PROVIDERS[prov_top]['label']}."
+        st.rerun()
+    except AuthError as exc:
+        st.query_params.clear()
+        st.session_state["oauth_link_error"] = str(exc)
+        st.rerun()
+
+# Enforce server-side session revocation ("Sign out other sessions")
+if st.session_state.auth_user and st.session_state.get("auth_session_token"):
+    if not auth_service.is_session_valid(str(st.session_state.auth_session_token)):
+        st.session_state.auth_user = None
+        st.session_state.auth_session_token = ""
+        st.session_state.auth_error = "Phiên đăng nhập đã được thu hồi từ thiết bị khác."
+        st.rerun()
+
+
+# ==============================================================================
+# AUTHENTICATION GATE (Bilingual Christmas × Sunset-Coral Liquid Login)
+# ==============================================================================
+if not st.session_state.auth_user:
+    # Handle OAuth cancellation/error callback (?error=...&error_description=...)
+    qp_error = st.query_params.get("error")
+    if qp_error:
+        desc = st.query_params.get("error_description") or qp_error
+        st.query_params.clear()
+        st.session_state.auth_error = f"OAuth cancelled or failed: {desc}" if st.session_state.auth_language == "en" else f"Đăng nhập OAuth bị hủy hoặc không thành công: {desc}"
+        st.session_state.auth_mode = "login"
+        st.rerun()
+
+    # Handle incoming OAuth 2.0 callback (?code=...&state=<provider>:<token>)
+    qp_code = st.query_params.get("code")
+    qp_state = st.query_params.get("state")
+    if qp_code and qp_state and ":" in str(qp_state):
+        prov, token = str(qp_state).split(":", 1)
+        try:
+            state_info = auth_service.consume_oauth_state_info(token)
+            if prov not in OAUTH_PROVIDERS or state_info is None or state_info["action"] != "login":
+                raise AuthError(
+                    "Invalid or expired OAuth state. Please try again."
+                    if st.session_state.auth_language == "en"
+                    else "Phiên xác thực OAuth không hợp lệ hoặc đã hết hạn. Vui lòng thử lại."
+                )
+            cfg = get_oauth_config(prov, _safe_secrets())
+            if cfg is None:
+                raise AuthError(f"Missing OAuth config for {OAUTH_PROVIDERS[prov]['label']}.")
+            profile = exchange_oauth_code(prov, str(qp_code), cfg)
+            user = auth_service.upsert_oauth_user(
+                provider=profile["provider"],
+                provider_user_id=profile["provider_user_id"],
+                full_name=profile["full_name"],
+                email=profile["email"],
+                email_verified=bool(profile.get("email_verified", False)),
+            )
+            st.query_params.clear()
+            st.session_state.auth_user = user
+            st.session_state.auth_session_token = auth_service.create_session(user["user_id"])
+            st.session_state.auth_error = ""
+            st.session_state.auth_notice = ""
+            st.session_state.oauth_csrf_state = ""
+            st.rerun()
+        except AuthError as exc:
+            st.query_params.clear()
+            st.session_state.auth_error = str(exc)
+            st.session_state.auth_mode = "login"
+            st.session_state.oauth_csrf_state = ""
+            st.rerun()
+
+    # Completely remove Streamlit's hazy Deploy header bar & outer margins on the login screen
+    st.html("""
+    <style>
+      header[data-testid="stHeader"],
+      [data-testid="stHeader"],
+      [data-testid="stToolbar"],
+      [data-testid="stDecoration"],
+      [data-testid="stStatusWidget"],
+      #MainMenu,
+      [data-testid="stSidebar"],
+      [data-testid="stSidebarCollapsedControl"] {
+        display: none !important;
+        height: 0 !important;
+        visibility: hidden !important;
+      }
+      [data-testid="stAppViewContainer"],
+      [data-testid="stMain"],
+      [data-testid="stMain"] .block-container {
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: 100% !important;
+        background: #E64D22 !important;
+      }
+      [data-testid="stMain"] [data-testid="stVerticalBlock"] {
+        gap: 0 !important;
+      }
+    </style>
+    """)
+
+    # Build real OAuth 2.0 URLs for any configured provider (Google, Facebook, Discord)
+    oauth_urls: dict[str, str] = {}
+    sec = _safe_secrets()
+    configured_providers = [
+        (prov_key, cfg)
+        for prov_key in ("google", "facebook", "discord")
+        if (cfg := get_oauth_config(prov_key, sec)) is not None
+    ]
+    if configured_providers:
+        if not st.session_state.get("oauth_csrf_state"):
+            st.session_state.oauth_csrf_state = auth_service.issue_oauth_state()
+        for prov_key, cfg in configured_providers:
+            oauth_urls[prov_key] = build_oauth_authorize_url(
+                prov_key,
+                st.session_state.oauth_csrf_state,
+                cfg,
+            )
+
+    auth_result = render_liquid_auth(
+        mode=st.session_state.auth_mode,
+        error=st.session_state.auth_error,
+        notice=st.session_state.auth_notice,
+        language=st.session_state.auth_language,
+        oauth_urls=oauth_urls,
+        key="hose_auth_screen",
+    )
+
+    action = getattr(auth_result, "action", None)
+    if isinstance(action, dict):
+        nonce = action.get("nonce")
+        if nonce is None or nonce != st.session_state._last_auth_nonce:
+            st.session_state._last_auth_nonce = nonce
+            act_type = action.get("type")
+            try:
+                if act_type == "set_language":
+                    new_lang = "en" if str(action.get("language")) == "en" else "vi"
+                    st.session_state.auth_language = new_lang
+                    guest_p = prefs_svc.load("guest_local")
+                    guest_p["language"] = new_lang
+                    prefs_svc.save(guest_p, "guest_local")
+                    st.rerun()
+                elif act_type == "login":
+                    user = auth_service.authenticate(
+                        str(action.get("username", "")),
+                        str(action.get("password", "")),
+                    )
+                    st.session_state.auth_user = user
+                    st.session_state.auth_session_token = auth_service.create_session(user["user_id"])
+                    st.session_state.auth_error = ""
+                    st.session_state.auth_notice = ""
+                    st.session_state.auth_mode = "login"
+                    st.rerun()
+                elif act_type == "register":
+                    user = auth_service.register(
+                        str(action.get("full_name", "")),
+                        str(action.get("email", "")),
+                        str(action.get("password", "")),
+                    )
+                    st.session_state.auth_user = user
+                    st.session_state.auth_session_token = auth_service.create_session(user["user_id"])
+                    # Inherit user's pre-login chosen language on fresh registration
+                    prefs_svc.save(
+                        {**prefs_svc.load(prefs_svc.user_key(user)), "language": st.session_state.auth_language},
+                        prefs_svc.user_key(user),
+                    )
+                    st.session_state.auth_error = ""
+                    st.session_state.auth_notice = ""
+                    st.session_state.auth_mode = "login"
+                    st.rerun()
+                elif act_type == "forgot_request":
+                    res = auth_service.request_password_reset(str(action.get("email", "")))
+                    st.session_state.auth_error = ""
+                    st.session_state.auth_notice = str(res["message"])
+                    st.rerun()
+                elif act_type == "forgot_confirm":
+                    auth_service.confirm_password_reset(
+                        str(action.get("email", "")),
+                        str(action.get("code", "")),
+                        str(action.get("new_password", "")),
+                    )
+                    st.session_state.auth_error = ""
+                    st.session_state.auth_notice = (
+                        "Password reset successful. Please sign in."
+                        if st.session_state.auth_language == "en"
+                        else "Đặt lại mật khẩu thành công. Vui lòng đăng nhập."
+                    )
+                    st.rerun()
+            except AuthError as exc:
+                st.session_state.auth_notice = ""
+                st.session_state.auth_error = str(exc)
+                st.session_state.auth_mode = "register" if act_type == "register" else "login"
+                st.rerun()
+
+    st.stop()
+
+# ==============================================================================
+# AUTHENTICATED WORKSPACE (Slim 78px Icon-Only Rail + Custom Account Header)
+# ==============================================================================
+current_user = st.session_state.auth_user
+user_prefs = prefs_svc.load(prefs_svc.user_key(current_user))
+st.session_state["user_prefs"] = user_prefs
+active_lang = user_prefs.get("language", "vi")
+st.session_state.auth_language = active_lang
+
+avatar_title = escape(f"HOSE Analytics · {current_user['full_name']} ({current_user['email']})")
+avatar_initials = escape(str(current_user.get("initials", "RD")))
+
 with st.sidebar:
-    st.html('<div class="sv-rail-logo" title="HOSE Analytics">monitoring</div>')
+    st.html(
+        f'<div class="sv-rail-brand-wrap notranslate" translate="no" title="{avatar_title}">'
+        '<div class="sv-rail-logo notranslate" translate="no" aria-hidden="true">monitoring</div>'
+        f'<div class="sv-rail-user-badge notranslate" translate="no">{avatar_initials}</div>'
+        "</div>"
+    )
 
     for label in PRIMARY_RAIL:
         _path, _grp, icon, tip = NAV[label]
         is_active = st.session_state.hose_nav == label
+        disp_tip = t(f"nav.{label}", active_lang, tip)
         if st.button(
             "",
             icon=icon,
             key=f"nav_{label}",
             type="primary" if is_active else "secondary",
-            help=tip,
+            help=disp_tip,
         ):
             st.session_state.hose_nav = label
             st.rerun()
@@ -68,50 +349,66 @@ with st.sidebar:
     for label in SECONDARY_RAIL:
         _path, _grp, icon, tip = NAV[label]
         is_active = st.session_state.hose_nav == label
+        disp_tip = t(f"nav.{label}", active_lang, tip)
         if st.button(
             "",
             icon=icon,
             key=f"nav_{label}",
             type="primary" if is_active else "secondary",
-            help=tip,
+            help=disp_tip,
         ):
             st.session_state.hose_nav = label
             st.rerun()
 
-    st.html('<div class="sv-rail-avatar" title="Research Desk · HOSE Paper Account">RD</div>')
+    if st.button(
+        "",
+        icon=":material/logout:",
+        key="nav_logout",
+        type="secondary",
+        help=f"{t('acct.logout', active_lang)} ({current_user['full_name']})",
+    ):
+        auth_service.revoke_session(str(st.session_state.get("auth_session_token", "")))
+        st.session_state.auth_user = None
+        st.session_state.auth_session_token = ""
+        st.session_state.auth_error = ""
+        st.session_state.auth_mode = "login"
+        st.rerun()
 
-# Top Verity-style Floating Header Bar
+# Custom Floating Top Header Bar (replaces hidden Streamlit default chrome)
 active_label = st.session_state.hose_nav
 page_path, group_name, _icon, _tip = NAV[active_label]
 
-bar_left, bar_mid, bar_right = st.columns([2.0, 1.75, 0.95], vertical_alignment="center")
+bar_left, bar_mid, bar_right = st.columns([1.85, 1.45, 1.35], vertical_alignment="center")
 with bar_left:
     render_top_bar(
-        group_name,
-        active_label,
-        status_text="HOSE · CafeF Dataset",
+        t(f"grp.{group_name}", active_lang, group_name),
+        t(f"nav.{active_label}", active_lang, active_label),
+        status_text=f"{user_prefs['country']} · {user_prefs['currency']} · {active_lang.upper()}",
     )
 with bar_mid:
-    horizon = st.segmented_control(
-        "Khung thời gian",
-        options=["6 tháng", "1 năm", "Toàn bộ"],
-        default=st.session_state.global_horizon,
+    horizon_pairs = (
+        [("6 tháng", "6 months"), ("1 năm", "1 year"), ("Toàn bộ", "All")]
+        if active_lang == "en"
+        else [("6 tháng", "6 tháng"), ("1 năm", "1 năm"), ("Toàn bộ", "Toàn bộ")]
+    )
+    disp_to_internal = {disp: canon for canon, disp in horizon_pairs}
+    internal_to_disp = {canon: disp for canon, disp in horizon_pairs}
+    chosen_disp = st.segmented_control(
+        "Time horizon" if active_lang == "en" else "Khung thời gian",
+        options=[disp for _, disp in horizon_pairs],
+        default=internal_to_disp.get(st.session_state.global_horizon, horizon_pairs[1][1]),
         selection_mode="single",
         label_visibility="collapsed",
-        key="topbar_horizon",
+        key=f"topbar_horizon_{active_lang}",
     )
-    if horizon:
-        st.session_state.global_horizon = horizon
+    if chosen_disp and chosen_disp in disp_to_internal:
+        st.session_state.global_horizon = disp_to_internal[chosen_disp]
 with bar_right:
-    with st.container(horizontal=True, horizontal_alignment="right"):
-        if st.button(
-            "Giao dịch",
-            icon=":material/add:",
-            type="primary",
-            key="topbar_quick_trade",
-            help="Mở nhanh trung tâm dự báo & Paper Trading",
-        ):
-            st.session_state.hose_nav = "Dự báo & Paper Trading"
-            st.rerun()
+    render_account_header_widget(current_user, user_prefs, auth_service)
+
+if st.session_state.get("oauth_link_notice"):
+    st.success(st.session_state.pop("oauth_link_notice"))
+if st.session_state.get("oauth_link_error"):
+    st.error(st.session_state.pop("oauth_link_error"))
 
 runpy.run_path(str(ROOT / page_path), run_name="__main__")

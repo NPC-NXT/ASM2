@@ -111,3 +111,18 @@ settings page saves language, region, display currency, date format and timezone
 Not every existing analytics page is translated yet; full localization remains
 a productization task. Currency selection is a display preference and does not
 convert the USD paper account ledger.
+
+## Stock Prediction Simulator & Kiến trúc dữ liệu hai luồng
+
+Bản nâng cấp chuyên sâu giữ nguyên 43 mã cổ phiếu HOSE, toàn bộ dữ liệu Research và giao diện Dashboard hiện tại, đồng thời bổ sung:
+- **Phân cụm & Dự báo nâng cao:** bổ sung `rank_clustering_configs` (điểm đồng thuận Silhouette / Davies-Bouldin / Noise / ARI), `find_cluster_peers` (tìm Top-5 cổ phiếu tương đồng rủi ro trong không gian đặc trưng chuẩn hóa), `walk_forward_backtest_summary` theo từng tháng và `build_live_forecast_board` đồng thuận Hồi quy × Phân loại trên toàn rổ 43 mã.
+- **Tầng Market Data (`src/market_data/`):** `MarketDataProvider`, `RESTMarketDataClient` (SSI FastConnect / Vietstock adapter có rate-limit & che log), `StreamingMarketDataClient`, `MarketDataNormalizer`, `MarketDataCache` (`data/trading_market.db`) và lịch giao dịch HOSE (`src/market_data/schedule.py` — ATO/ATC/Nghỉ trưa/Ngày lễ/Ngoài giờ).
+- **Trang `Stock Prediction Simulator` (`pages/09_Stock_Prediction_Simulator.py` & `src/simulator/`):** tài khoản USD ảo mặc định `$10,000` gắn tách biệt theo từng `user_id` (`UserAccountService`, `PaperAccountService`, `PredictionService`, `SettlementService`, `TradingHistoryRepository`), đặt dự đoán `UP`/`DOWN` (`1m`, `5m`, `15m`, `30m`, `EOD`), chống sửa lệnh & chống quyết toán trùng trong SQLite transaction, xử lý `WAITING_DATA` khi thiếu dữ liệu kết thúc, thông báo hết vốn ảo minh bạch và bảng xếp hạng kèm tỷ lệ đúng + hiệu suất ngày/tuần.
+
+### Tình trạng thực tế vs mô phỏng
+- **Đã chạy thật (local SQLite & UI):** quản lý tài khoản theo `user_id`, ví tiền ảo `$10,000 USD`, đặt/khóa/quyết toán dự đoán, chống số dư âm/quyết toán trùng, lịch sàn HOSE, phân cụm & dự báo Research Data, bảng xếp hạng & thống kê ngày/tuần, chế độ `SIMULATED MARKET`.
+- **Phụ thuộc cấu hình khóa ngoài:** kết nối live REST / WebSocket **SSI FastConnect** hoặc **Vietstock** chỉ hoạt động ở trạng thái `REAL_TIME` khi cung cấp API Key/Secret hợp lệ và endpoint streaming được xác thực; khi chưa cấu hình, hệ thống chỉ hiển thị tham chiếu lịch sử (`HISTORICAL`) hoặc trạng thái `UNAVAILABLE` và tuyệt đối không nhận nhầm là Real-time.
+
+Xem thêm:
+- [Hướng dẫn cấu hình API Key](docs/API_KEY_CONFIGURATION.md)
+- [Kiến trúc và luồng dữ liệu](docs/ARCHITECTURE_AND_DATA_FLOW.md)

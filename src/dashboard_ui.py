@@ -130,10 +130,6 @@ def apply_dashboard_style() -> None:
       0% { transform: scaleY(0); }
       100% { transform: scaleY(1); }
     }
-    @keyframes svSheen {
-      0% { transform: translateX(-120%) skewX(-18deg); }
-      100% { transform: translateX(220%) skewX(-18deg); }
-    }
     @keyframes svPulseDot {
       0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
       50% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
@@ -160,14 +156,22 @@ def apply_dashboard_style() -> None:
       color: var(--sv-ink);
     }
 
-    [data-testid="stHeader"] {
-      background: rgba(244, 245, 248, 0.78);
-      backdrop-filter: blur(12px);
+    header[data-testid="stHeader"],
+    [data-testid="stHeader"],
+    [data-testid="stToolbar"],
+    [data-testid="stDecoration"],
+    [data-testid="stStatusWidget"],
+    #MainMenu {
+      display: none !important;
+      height: 0 !important;
+      min-height: 0 !important;
+      visibility: hidden !important;
     }
 
     [data-testid="stMain"] .block-container {
       max-width: 100% !important;
       width: 100%;
+      padding-top: 1.05rem !important;
       padding-left: 2rem;
       padding-right: 2rem;
     }
@@ -223,7 +227,16 @@ def apply_dashboard_style() -> None:
       margin: 0 !important;
     }
 
-    /* Rail Brand Emblem */
+    /* Unified Rail Brand Emblem + User Monogram Badge */
+    .sv-rail-brand-wrap {
+      position: relative;
+      width: 46px;
+      height: 46px;
+      margin: 0.15rem auto 0.65rem;
+      display: grid;
+      place-items: center;
+      cursor: default;
+    }
     .sv-rail-logo {
       width: 44px;
       height: 44px;
@@ -236,33 +249,36 @@ def apply_dashboard_style() -> None:
       font-size: 22px;
       font-weight: 400;
       box-shadow: 0 8px 18px -4px rgba(241, 90, 41, 0.45);
-      margin: 0.1rem auto 0.55rem;
       transition: transform 0.2s var(--sv-ease), box-shadow 0.2s var(--sv-ease);
     }
-    .sv-rail-logo:hover {
+    .sv-rail-brand-wrap:hover .sv-rail-logo {
       transform: scale(1.06) rotate(-3deg);
       box-shadow: 0 10px 22px -4px rgba(241, 90, 41, 0.55);
+    }
+    .sv-rail-user-badge {
+      position: absolute;
+      right: -5px;
+      bottom: -4px;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #14151A 0%, #3F3F46 100%);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      font-family: 'Inter', -apple-system, sans-serif;
+      font-size: 0.58rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 3px 8px rgba(15, 23, 42, 0.24);
     }
     .sv-rail-divider {
       width: 28px;
       height: 1px;
       background: #E8EAF0;
       margin: 0.35rem auto;
-    }
-    .sv-rail-avatar {
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #18181B 0%, #3F3F46 100%);
-      color: #FFFFFF;
-      display: grid;
-      place-items: center;
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      margin: 0.55rem auto 0.2rem;
-      border: 2px solid #FFF1EC;
-      box-shadow: 0 4px 10px rgba(15, 23, 42, 0.14);
     }
 
     /* Rail Icon-Only Buttons (exact 44x44 centered luxury squircle matching top logo) */
@@ -514,20 +530,9 @@ def apply_dashboard_style() -> None:
       width: 260px;
       height: 260px;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, transparent 70%);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, transparent 70%);
       top: -95px;
       right: -55px;
-      pointer-events: none;
-    }
-    .sv-hero-card::after {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 45%;
-      height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
-      animation: svSheen 5.5s ease-in-out infinite;
       pointer-events: none;
     }
     .sv-hero-top {
@@ -794,8 +799,7 @@ def apply_dashboard_style() -> None:
       border-radius: var(--sv-radius) !important;
       box-shadow: var(--sv-shadow);
       padding: 0.35rem 0.45rem;
-      animation: svFadeUp 0.5s var(--sv-ease) 0.08s both;
-      transition: box-shadow 0.22s var(--sv-ease), border-color 0.22s ease;
+      transition: border-color 0.18s ease;
     }
     [data-testid="stVerticalBlockBorderWrapper"]:hover {
       border-color: #DFE3EE !important;
@@ -1279,6 +1283,26 @@ def apply_dashboard_style() -> None:
     """)
 
 
+    st.html(
+        """
+        <script>
+        (function() {
+          // Stop browser auto-translate from corrupting Vietnamese UI, Material icon ligatures, and SVG chart tooltips
+          document.documentElement.setAttribute('translate', 'no');
+          document.documentElement.classList.add('notranslate');
+          if (!document.querySelector('meta[name="google"][content="notranslate"]')) {
+            const m = document.createElement('meta');
+            m.name = 'google';
+            m.content = 'notranslate';
+            document.head.appendChild(m);
+          }
+        })();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
+    )
+
+
 def _inject_countup_runner() -> None:
     """Animate numeric KPI counters smoothly (Framer Motion count-up effect)."""
     st.html(
@@ -1344,7 +1368,7 @@ def render_top_bar(
         )
     st.html(f"""
     <div class="sv-topbar">
-      <span class="sv-top-brand">
+      <span class="sv-top-brand notranslate" translate="no">
         <span class="sv-top-brand-dot"></span>HOSE Analytics
       </span>
       <div class="sv-crumbs">
@@ -1416,7 +1440,7 @@ def render_hero_card(
     <div class="sv-hero-card">
       <div class="sv-hero-top">
         <span class="sv-hero-badge">
-          <span class="sv-kpi-ic" style="font-size:15px;">bolt</span>{escape(badge)}
+          <span class="sv-kpi-ic notranslate" translate="no" aria-hidden="true" style="font-size:15px;">bolt</span>{escape(badge)}
         </span>
       </div>
       <div class="sv-hero-main">
@@ -1482,7 +1506,7 @@ def render_kpi_grid(cards: Sequence[dict[str, Any]]) -> None:
           <div class="sv-kpi-top">
             <span>{label}</span>
             <span class="sv-kpi-ic-chip" style="background:{ic_bg};color:{ic_fg};">
-              <span class="sv-kpi-ic">{ic_name}</span>
+              <span class="sv-kpi-ic notranslate" translate="no" aria-hidden="true">{ic_name}</span>
             </span>
           </div>
           <div class="sv-kpi-value"{count_attrs}>{value_esc}</div>
@@ -1583,8 +1607,13 @@ def render_podium(entries: Sequence[dict[str, Any]]) -> None:
     st.html(f'<div class="sv-podium">{"".join(cols_html)}</div>')
 
 
-def render_attainment_table(rows: Sequence[dict[str, Any]]) -> None:
+def render_attainment_table(rows: Sequence[dict[str, Any]], *, language: str = "vi") -> None:
     """Render clean coverage table with pure-CSS coral/emerald conic-gradient rings."""
+    is_en = str(language).lower() == "en"
+    col_ticker = "Ticker" if is_en else "Mã cổ phiếu"
+    col_span = "Date range" if is_en else "Phạm vi phiên"
+    col_obs = "Observations" if is_en else "Số quan sát"
+    col_cov = "Coverage" if is_en else "Độ phủ"
     body_rows: list[str] = []
     for row in rows:
         code = escape(str(row.get("code", "")))
@@ -1618,10 +1647,10 @@ def render_attainment_table(rows: Sequence[dict[str, Any]]) -> None:
       <table style="width:100%;border-collapse:collapse;font-size:0.83rem;">
         <thead>
           <tr style="border-bottom:1px solid #E8EAF0;color:#64748B;font-size:0.74rem;text-align:left;">
-            <th style="padding:0.55rem 0.4rem;font-weight:650;">Mã cổ phiếu</th>
-            <th style="padding:0.55rem 0.4rem;font-weight:650;">Phạm vi phiên</th>
-            <th style="padding:0.55rem 0.4rem;font-weight:650;">Số quan sát</th>
-            <th style="padding:0.55rem 0.4rem;font-weight:650;text-align:right;">Độ phủ</th>
+            <th style="padding:0.55rem 0.4rem;font-weight:650;">{col_ticker}</th>
+            <th style="padding:0.55rem 0.4rem;font-weight:650;">{col_span}</th>
+            <th style="padding:0.55rem 0.4rem;font-weight:650;">{col_obs}</th>
+            <th style="padding:0.55rem 0.4rem;font-weight:650;text-align:right;">{col_cov}</th>
           </tr>
         </thead>
         <tbody>
@@ -1648,9 +1677,9 @@ def style_plotly_fig(
         showlegend=show_legend,
         margin=dict(l=8, r=8, t=34 if title else 12, b=10),
         hoverlabel=dict(
-            bgcolor="#14151A",
+            bgcolor="rgba(255, 255, 255, 0.98)",
             bordercolor="#F15A29",
-            font=dict(color="#FFFFFF", family="Inter, sans-serif", size=12),
+            font=dict(color="#14151A", family="Inter, sans-serif", size=12),
         ),
         legend=dict(
             orientation="h",

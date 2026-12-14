@@ -1,83 +1,522 @@
 from __future__ import annotations
 
-import json
 import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
 import streamlit as st
 
 from src.dashboard_ui import (
     render_kpi_grid,
     render_page_header,
     render_section_heading,
-    style_plotly_fig,
 )
-from src.data.cache import build_conditional_features_cached, clear_data_caches
+from src.data.cache import build_conditional_features_cached, clear_data_caches, load_processed_cached
 from src.data.research import PROJECT_ROOT
-from src.models.clustering import run_clustering, save_run
-from src.reporting.experiment_report import write_experiment_report
+from src.echarts_charts import render_echarts_bar, render_echarts_cluster_scatter
+from src.features.market_board import CAFEF_PRICE_MULTIPLIER
+from src.i18n import t
+from src.models.clustering import (
+    lookup_item_in_clusters,
+    rank_clustering_configs,
+    run_clustering,
+    run_interactive_clustering,
+    save_run,
+)
+from src.reporting.experiment_report import (
+    build_clustering_chart_png_bytes,
+    build_clustering_markdown_report,
+    build_clustering_pdf_bytes,
+    write_experiment_report,
+)
 
 ARTIFACT_DIR = PROJECT_ROOT / "artifacts" / "clustering"
 ANALYSIS_DIR = PROJECT_ROOT / "data" / "analysis"
 REPORT_DIR = PROJECT_ROOT / "reports"
 
+prefs = st.session_state.get("user_prefs") or {}
+lang = "en" if str(prefs.get("language", "vi")).lower() == "en" else "vi"
+
 render_page_header(
-    "INTELLIGENCE / UNSUPERVISED CLUSTERING",
-    "Phân cụm doanh nghiệp",
-    "Thử nghiệm K-Means, Agglomerative và DBSCAN trên đặc trưng biến động giá tổng hợp theo mã cổ phiếu.",
-)
-st.warning(
-    "Đây là thử nghiệm có điều kiện trên Close CafeF chưa xác minh cơ sở giá/corporate actions. "
-    "Không diễn giải các cụm thành mức rủi ro thực tế đã xác nhận. Raw và Processed chỉ được đọc.",
-    icon=":material/science:",
+    "INTELLIGENCE / STOCK CLUSTERING",
+    t("cls.title", lang),
+    t("cls.sub", lang),
 )
 
 try:
-    features, sensitivity, diagnostics = build_conditional_features_cached()
+    raw = load_processed_cached()
 except Exception as exc:
-    st.error(f"Không thể chuẩn bị dữ liệu phân cụm: {exc}")
+    st.error(f"{'Không thể nạp dữ liệu HOSE' if lang == 'vi' else 'Unable to load HOSE data'}: {exc}")
     st.stop()
 
-render_kpi_grid([
-    {
-        "icon": "database",
-        "label": "Dòng dữ liệu nguồn",
-        "value": f"{diagnostics['input_rows']:,}",
-        "caption": "Chỉ đọc từ Processed/Staging",
-    },
+raw["Date"] = pd.to_datetime(raw["Date"], errors="coerce")
+raw["Ticker"] = raw["Ticker"].astype("string").str.strip().str.upper()
+raw = raw.dropna(subset=["Date", "Ticker", "Close", "Volume"]).sort_values(["Ticker", "Date"])
+all_tickers = sorted(raw["Ticker"].astype(str).unique())
+min_date = raw["Date"].min().date()
+max_date = raw["Date"].max().date()
+
+# ==============================================================================
+# A. KHU VỰC LỰA CHỌN DỮ LIỆU ĐƠN GIẢN, DỄ HIỂU
+# ==============================================================================
+with st.container(border=True):
+    render_section_heading(
+        "Thiết lập phân cụm" if lang == "vi" else "Clustering setup",
+        "Chọn phạm vi cổ phiếu, khoảng thời gian và thuật toán rồi bấm Bắt đầu phân cụm."
+        if lang == "vi"
+        else "Select scope, date range, and algorithm, then run clustering.",
+    )
+    mode_options = [t("cls.mode_market", lang), t("cls.mode_multi", lang), t("cls.mode_single", lang)]
+    selected_mode_label = (
+        st.segmented_control(
+            t("cls.mode_label", lang),
+            mode_options,
+            default=mode_options[0],
+            selection_mode="single",
+            key=f"cls_mode_ctrl_{lang}",
+        )
+        or mode_options[0]
+    )
+    if selected_mode_label == mode_options[2]:
+        mode_code = "single"
+    elif selected_mode_label == mode_options[1]:
+        mode_code = "multi"
+    else:
+        mode_code = "market"
+
+    c1, c2, c3, c4 = st.columns([1.45, 1.1, 0.95, 0.75], vertical_alignment="bottom")
+    single_sym = None
+    multi_syms = all_tickers
+    if mode_code == "single":
+        single_sym = c1.selectbox(
+            "Chọn 1 mã cổ phiếu" if lang == "vi" else "Select ticker",
+            all_tickers,
+            index=all_tickers.index("FPT") if "FPT" in all_tickers else 0,
+            key="cls_single_ticker",
+        )
+    elif mode_code == "multi":
+        multi_syms = c1.multiselect(
+            "Chọn các mã phân tích" if lang == "vi" else "Select tickers",
+            all_tickers,
+            default=all_tickers[:12],
+            key="cls_multi_tickers",
+        )
+    else:
+        c1.text_input(
+            "Phạm vi cổ phiếu" if lang == "vi" else "Stock universe",
+            value=f"{len(all_tickers)} mã HOSE" if lang == "vi" else f"{len(all_tickers)} HOSE stocks",
+            disabled=True,
+            key=f"cls_all_market_disp_{lang}",
+        )
+
+    period_opts = (
+        ["6 tháng", "1 năm", "2 năm", "Toàn bộ", "Tùy chọn"]
+        if lang == "vi"
+        else ["6 months", "1 year", "2 years", "All data", "Custom"]
+    )
+    period_choice = c2.selectbox(
+        "Khoảng thời gian" if lang == "vi" else "Time period",
+        period_opts,
+        index=1,
+        key=f"cls_period_select_{lang}",
+    )
+    algo_choice = c3.selectbox(
+        "Thuật toán" if lang == "vi" else "Algorithm",
+        ["KMeans", "Agglomerative", "DBSCAN"],
+        index=0,
+        key="cls_algo_select",
+    )
+    if algo_choice == "DBSCAN":
+        k_val = 4
+        c4.number_input("Số cụm K" if lang == "vi" else "Clusters (K)", min_value=2, max_value=8, value=4, disabled=True, key="cls_k_disabled")
+    else:
+        k_val = int(
+            c4.number_input(
+                "Số cụm K" if lang == "vi" else "Clusters (K)",
+                min_value=2,
+                max_value=8,
+                value=4,
+                step=1,
+                key="cls_k_input",
+            )
+        )
+
+    if period_choice in {"Tùy chọn", "Custom"}:
+        d1, d2 = st.columns(2)
+        d_start = d1.date_input("Từ ngày" if lang == "vi" else "From date", value=max(min_date, (pd.Timestamp(max_date) - pd.Timedelta(days=365)).date()), min_value=min_date, max_value=max_date, key="cls_date_start")
+        d_end = d2.date_input("Đến ngày" if lang == "vi" else "To date", value=max_date, min_value=min_date, max_value=max_date, key="cls_date_end")
+    else:
+        days_map = {
+            "6 tháng": 183, "6 months": 183,
+            "1 năm": 365, "1 year": 365,
+            "2 năm": 730, "2 years": 730,
+        }
+        d_days = days_map.get(period_choice)
+        d_end = max_date
+        d_start = min_date if d_days is None else max(min_date, (pd.Timestamp(max_date) - pd.Timedelta(days=d_days)).date())
+
+    with st.expander(t("cls.advanced", lang), expanded=False, icon=":material/tune:"):
+        adv1, adv2, adv3, adv4 = st.columns(4)
+        scaler_name = adv1.selectbox("Chuẩn hóa dữ liệu" if lang == "vi" else "Feature scaler", ["StandardScaler", "RobustScaler"], index=0, key="cls_scaler")
+        include_liq = adv2.checkbox("Dùng đặc trưng thanh khoản (GTGD)" if lang == "vi" else "Include turnover feature (GTGD)", value=True, key="cls_include_liq")
+        db_eps = float(adv3.number_input("DBSCAN eps", min_value=0.3, max_value=3.0, value=1.25, step=0.05, key="cls_db_eps"))
+        db_min = int(adv4.number_input("DBSCAN min_samples", min_value=2, max_value=8, value=3, step=1, key="cls_db_min"))
+
+    run_clicked = st.button(
+        t("cls.run_btn", lang),
+        icon=":material/play_arrow:",
+        type="primary",
+        width="stretch",
+        key="cls_run_btn",
+    )
+
+existing_res = st.session_state.get("interactive_clustering_result")
+needs_lang_sync = bool(existing_res and existing_res.get("metadata", {}).get("language") != lang)
+if run_clicked or "interactive_clustering_result" not in st.session_state or needs_lang_sync:
+    try:
+        res = run_interactive_clustering(
+            raw,
+            mode=mode_code,
+            tickers=multi_syms,
+            single_ticker=single_sym,
+            date_start=d_start,
+            date_end=d_end,
+            algorithm=algo_choice,
+            n_clusters=k_val,
+            scaler_name=scaler_name,
+            include_liquidity=include_liq,
+            dbscan_eps=db_eps,
+            dbscan_min_samples=db_min,
+            price_multiplier=CAFEF_PRICE_MULTIPLIER,
+            language=lang,
+        )
+        res["metadata"]["language"] = lang
+        st.session_state["interactive_clustering_result"] = res
+        st.session_state["interactive_clustering_error"] = ""
+    except Exception as exc:
+        st.session_state["interactive_clustering_error"] = str(exc)
+
+if st.session_state.get("interactive_clustering_error"):
+    st.error(st.session_state["interactive_clustering_error"])
+    st.stop()
+
+result = st.session_state["interactive_clustering_result"]
+pts_df = result["points"]
+meta = result["metadata"]
+cards = result["cluster_cards"]
+narrative = result["narrative"]
+
+# ==============================================================================
+# B. KHU VỰC TỔNG QUAN KẾT QUẢ (5 KPI THẺ GỌN)
+# ==============================================================================
+k_cards = [
     {
         "icon": "layers",
-        "label": "Mã được phân tích",
-        "value": f"{diagnostics['tickers']}",
-        "delta": "Đủ điều kiện",
+        "label": ("Tổng số mẫu phân tích" if meta["mode"] == "single" else "Tổng số mã phân tích") if lang == "vi" else "Items analyzed",
+        "value": str(meta["n_items"]),
+        "caption": f"{meta['period_start']} → {meta['period_end']}",
+    },
+    {
+        "icon": "sparkles",
+        "label": "Số cụm tạo thành" if lang == "vi" else "Clusters formed",
+        "value": str(meta["n_clusters_formed"]),
+        "delta": meta["algorithm"],
         "delta_tone": "pos",
-        "caption": "cấu trúc cross-section",
+        "caption": f"Silhouette {meta['silhouette_score']}" if meta.get("silhouette_score") is not None else ("Chỉ số nội bộ" if lang == "vi" else "Internal score"),
         "variant": "mint",
     },
     {
-        "icon": "activity",
-        "label": "Cặp return hợp lệ",
-        "value": f"{diagnostics['return_rows']:,}",
-        "caption": f"Bỏ qua {diagnostics.get('gap_skipped_pairs', 0):,} cặp gap",
+        "icon": "trending",
+        "label": "Cụm lớn nhất" if lang == "vi" else "Largest cluster",
+        "value": str(meta["largest_cluster_size"]),
+        "caption": "Số mẫu nhiều nhất" if lang == "vi" else "Max cluster size",
     },
-])
+    {
+        "icon": "activity",
+        "label": "Cụm nhỏ nhất" if lang == "vi" else "Smallest cluster",
+        "value": str(meta["smallest_cluster_size"]),
+        "caption": "Số mẫu ít nhất" if lang == "vi" else "Min cluster size",
+    },
+    {
+        "icon": "database",
+        "label": "Số đặc trưng" if lang == "vi" else "Features used",
+        "value": str(meta["n_features"]),
+        "caption": meta["scaler"],
+    },
+]
+render_kpi_grid(k_cards)
 
+# ==============================================================================
+# C. BIỂU ĐỒ PHÂN CỤM CHÍNH + TÌM KIẾM & LÀM NỔI BẬT MÃ
+# ==============================================================================
 with st.container(border=True):
-    act_left, act_right = st.columns([2.2, 1], vertical_alignment="center")
-    with act_left:
+    ch_left, ch_mid, ch_right = st.columns([1.4, 1.3, 1.1], vertical_alignment="bottom")
+    with ch_left:
         render_section_heading(
-            "Chạy thí nghiệm phân cụm tái lập",
-            "Lưu đầu ra riêng vào data/analysis, artifacts/clustering và reports; không ghi đè dữ liệu gốc.",
+            "Biểu đồ phân cụm cổ phiếu" if lang == "vi" else "Cluster Visualization",
+            "Mỗi điểm là một mã (hoặc pha biến động); bấm vào chú giải để ẩn/hiện cụm, cuộn chuột để thu phóng."
+            if lang == "vi"
+            else "Each point represents a stock (or regime); click legend entries to toggle clusters, scroll to zoom.",
         )
-    with act_right:
-        if st.button(
-            "Chạy đánh giá phân cụm",
-            icon=":material/play_arrow:",
-            type="primary",
-            width="stretch",
-            key="run_clustering_btn",
-        ):
-            with st.spinner("Đang chạy các cấu hình phân cụm..."):
+    chart_modes = (
+        ["Biểu đồ PCA 2D", "Lợi suất & Độ biến động", "Phân bố số lượng theo cụm"]
+        if lang == "vi"
+        else ["PCA 2D Scatter", "Return vs Volatility", "Cluster Distribution"]
+    )
+    chart_mode = (
+        ch_mid.segmented_control(
+            "Dạng biểu đồ" if lang == "vi" else "Chart view",
+            chart_modes,
+            default=chart_modes[0],
+            selection_mode="single",
+            key=f"cls_chart_mode_{lang}",
+        )
+        or chart_modes[0]
+    )
+    no_hi = "— Không làm nổi bật —" if lang == "vi" else "— None —"
+    item_choices = [no_hi] + sorted(pts_df["Item"].astype(str).tolist())
+    highlight_choice = ch_right.selectbox(
+        "Tìm & làm nổi bật mã" if lang == "vi" else "Find & highlight ticker",
+        item_choices,
+        key=f"cls_highlight_item_{lang}",
+    )
+    highlight_item = None if highlight_choice == no_hi else highlight_choice
+
+    cluster_palette = ["#F15A29", "#10B981", "#4F46E5", "#D97706", "#EC4899", "#0891B2", "#64748B", "#14151A"]
+    if chart_mode == chart_modes[2]:
+        col_grp = "Nhóm" if lang == "vi" else "Cluster"
+        col_cnt = "Số lượng" if lang == "vi" else "Count"
+        counts_df = result["clusters"][["cluster_label", "count"]].rename(columns={"cluster_label": col_grp, "count": col_cnt})
+        render_echarts_bar(
+            counts_df,
+            category_col=col_grp,
+            value_col=col_cnt,
+            colors=cluster_palette,
+            height=420,
+            x_title=col_grp,
+            y_title=col_cnt,
+            alt="Biểu đồ phân bố số lượng mã cổ phiếu trong từng cụm" if lang == "vi" else "Stock count distribution per cluster",
+            key=f"cls_bar_chart_{lang}",
+        )
+    else:
+        is_ret_vol = chart_mode == chart_modes[1]
+        x_col = "Annualized_Volatility_Pct" if is_ret_vol else "PC1"
+        y_col = "Annualized_Return_Pct" if is_ret_vol else "PC2"
+
+        plot_df = pts_df.copy()
+        yr_unit = "%/năm" if lang == "vi" else "%/yr"
+        liq_unit = "tỷ VND" if lang == "vi" else "Bn VND"
+        plot_df["Ret_Fmt"] = plot_df["Annualized_Return_Pct"].map(lambda v: f"{float(v):+.2f}{yr_unit}")
+        plot_df["Vol_Fmt"] = plot_df["Annualized_Volatility_Pct"].map(lambda v: f"{float(v):.2f}{yr_unit}")
+        plot_df["Liq_Fmt"] = plot_df["Avg_Liquidity_Ty"].map(lambda v: f"{float(v):,.2f} {liq_unit}")
+        plot_df["Mdd_Fmt"] = plot_df["Max_Drawdown_Pct"].map(lambda v: f"{float(v):.2f}%")
+
+        tooltip_tpl = (
+            "<b>{@Item}</b> ({a})<br/>"
+            "Lợi suất TB: <b>{@Ret_Fmt}</b><br/>"
+            "Biến động TB: <b>{@Vol_Fmt}</b><br/>"
+            "Thanh khoản TB: <b>{@Liq_Fmt}</b><br/>"
+            "Sụt giảm tối đa: <b>{@Mdd_Fmt}</b>"
+            if lang == "vi"
+            else "<b>{@Item}</b> ({a})<br/>"
+            "Avg Return: <b>{@Ret_Fmt}</b><br/>"
+            "Volatility: <b>{@Vol_Fmt}</b><br/>"
+            "Avg Liquidity: <b>{@Liq_Fmt}</b><br/>"
+            "Max Drawdown: <b>{@Mdd_Fmt}</b>"
+        )
+
+        ev = meta.get("pca_explained_variance", [0, 0])
+        if is_ret_vol:
+            x_lbl = "Độ biến động quy năm (%/năm)" if lang == "vi" else "Annualized Volatility (%/yr)"
+            y_lbl = "Lợi suất trung bình quy năm (%/năm)" if lang == "vi" else "Annualized Return (%/yr)"
+        else:
+            x_lbl = (
+                f"Thành phần chính PC1 ({ev[0] if len(ev) > 0 else 0:.1f}% · trục chiếu toán học PCA)"
+                if lang == "vi"
+                else f"Principal Component PC1 ({ev[0] if len(ev) > 0 else 0:.1f}% · PCA projection axis)"
+            )
+            y_lbl = (
+                f"Thành phần chính PC2 ({ev[1] if len(ev) > 1 else 0:.1f}% · trục chiếu toán học PCA)"
+                if lang == "vi"
+                else f"Principal Component PC2 ({ev[1] if len(ev) > 1 else 0:.1f}% · PCA projection axis)"
+            )
+
+        render_echarts_cluster_scatter(
+            plot_df,
+            x_col=x_col,
+            y_col=y_col,
+            x_title=x_lbl,
+            y_title=y_lbl,
+            tooltip_template=tooltip_tpl,
+            extra_cols=("Ret_Fmt", "Vol_Fmt", "Liq_Fmt", "Mdd_Fmt"),
+            highlight_item=highlight_item,
+            highlight_label="Đang chọn" if lang == "vi" else "Selected",
+            palette=cluster_palette,
+            height=500,
+            alt="Biểu đồ scatter 2D tương tác thể hiện các nhóm cổ phiếu theo màu cụm và vị trí tương đồng" if lang == "vi" else "Interactive 2D cluster scatter visualization",
+            key=f"cls_scatter_{'rv' if is_ret_vol else 'pca'}_{lang}",
+        )
+        if not is_ret_vol:
+            st.caption(
+                "Lưu ý: PC1 và PC2 là hai trục nén chiều của thuật toán PCA để đưa nhiều chỉ số lên mặt phẳng 2D — không phải giá cổ phiếu hay lợi suất trực tiếp."
+                if lang == "vi"
+                else "Note: PC1 and PC2 are mathematical PCA projection axes compressing multiple features onto 2D — not stock price or direct return."
+            )
+
+# ==============================================================================
+# F. TRA CỨU MỘT MÃ TRONG KẾT QUẢ PHÂN CỤM
+# ==============================================================================
+st.space("small")
+with st.container(border=True):
+    render_section_heading(
+        t("cls.lookup_title", lang),
+        "Chọn mã cổ phiếu để xem thuộc cụm nào, các mã tương đồng và so sánh với trung bình cụm."
+        if lang == "vi"
+        else "Select a stock to view its cluster assignment, peers, and comparison against cluster averages.",
+    )
+    item_list_sorted = sorted(pts_df["Item"].astype(str).tolist())
+    lookup_target = st.selectbox(
+        "Chọn mã cần tra cứu" if lang == "vi" else "Lookup item",
+        item_list_sorted,
+        index=item_list_sorted.index(highlight_item) if highlight_item in item_list_sorted else 0,
+        key="cls_lookup_box",
+    )
+    lu = lookup_item_in_clusters(result, lookup_target)
+    if lu is not None:
+        l1, l2 = st.columns([1.1, 1.5], gap="large")
+        with l1:
+            st.metric("Cụm được phân nhóm" if lang == "vi" else "Assigned cluster", lu["cluster_name"])
+            st.caption(f"{'Các mã cùng nhóm' if lang == 'vi' else 'Same-cluster peers'} ({len(lu['peers'])}):")
+            st.write(", ".join(lu["peers"]) if lu["peers"] else ("Không có mã khác trong cụm này." if lang == "vi" else "No other peers."))
+        with l2:
+            st.dataframe(
+                lu["comparison"],
+                hide_index=True,
+                width="stretch",
+                alt=f"So sánh đặc trưng của {lookup_target} với giá trị trung bình của cụm" if lang == "vi" else f"Feature comparison of {lookup_target} vs cluster mean",
+            )
+
+# ==============================================================================
+# D. BẢNG THÀNH PHẦN TỪNG CỤM & E. GIẢI THÍCH KẾT QUẢ TỰ ĐỘNG
+# ==============================================================================
+st.space("small")
+with st.container(border=True):
+    render_section_heading(
+        "Thành phần từng cụm cổ phiếu" if lang == "vi" else "Cluster Components",
+        "Nhận xét mô tả được tính hoàn toàn từ số liệu quá khứ trong giai đoạn đã chọn, không phải dự báo tương lai."
+        if lang == "vi"
+        else "Descriptive summary calculated strictly from historical data in the chosen period, not a forecast.",
+    )
+    cols_per_row = 2
+    for i in range(0, len(cards), cols_per_row):
+        row_cols = st.columns(cols_per_row, gap="large")
+        for j, card in enumerate(cards[i:i + cols_per_row]):
+            with row_cols[j]:
+                with st.container(border=True):
+                    unit_lbl = "mẫu" if lang == "vi" else "items"
+                    st.markdown(f"#### {card['cluster_label']} ({card['count']} {unit_lbl})")
+                    st.caption(card["descriptor"])
+                    m1, m2, m3 = st.columns(3)
+                    m1.metric("Lợi suất TB/năm" if lang == "vi" else "Avg Return/yr", f"{card['avg_return_pct']:+.1f}%")
+                    m2.metric("Biến động TB" if lang == "vi" else "Avg Volatility", f"{card['avg_volatility_pct']:.1f}%")
+                    m3.metric(
+                        "Thanh khoản TB" if lang == "vi" else "Avg Liquidity",
+                        f"{card['avg_liquidity_ty']:,.1f} {'tỷ' if lang == 'vi' else 'Bn'}",
+                    )
+                    st.markdown(f"**{'Danh sách mã' if lang == 'vi' else 'Tickers'}:** {card['tickers_str']}")
+
+st.space("small")
+with st.container(border=True):
+    render_section_heading(
+        t("cls.explain_title", lang),
+        "Tổng hợp tự động bằng ngôn ngữ tự nhiên từ kết quả phân cụm hiện tại."
+        if lang == "vi"
+        else "Automated natural-language summary generated directly from the computed clustering metrics.",
+    )
+    st.markdown(narrative["overview"])
+    e1, e2 = st.columns(2, gap="large")
+    with e1:
+        st.markdown(f"**{'Điểm nổi bật' if lang == 'vi' else 'Key Highlights'}**")
+        st.markdown(narrative["highlights"])
+        st.markdown(f"**{'Những điều cần lưu ý' if lang == 'vi' else 'Important Caveats'}**")
+        st.markdown(narrative["cautions"])
+    with e2:
+        st.markdown(f"**{'So sánh giữa các cụm' if lang == 'vi' else 'Cluster Comparison'}**")
+        st.markdown(narrative["comparison"])
+        st.markdown(f"**{'Cách đọc biểu đồ' if lang == 'vi' else 'How to Read the Chart'}**")
+        st.markdown(narrative["chart_guide"])
+
+# ==============================================================================
+# G. XUẤT BÁO CÁO (CSV · PDF · PNG · MARKDOWN)
+# ==============================================================================
+st.space("small")
+with st.container(border=True):
+    render_section_heading(
+        t("cls.export_title", lang),
+        "Báo cáo bao gồm khoảng thời gian, danh sách mã, thuật toán, số cụm K, biểu đồ và giải thích."
+        if lang == "vi"
+        else "Reports include date range, ticker list, algorithm, K clusters, chart, and explanation.",
+    )
+    ex1, ex2, ex3, ex4 = st.columns(4)
+    ex1.download_button(
+        "Xuất kết quả CSV" if lang == "vi" else "Export CSV results",
+        lambda: pts_df.to_csv(index=False).encode("utf-8-sig"),
+        file_name="hose_clustering_results.csv",
+        mime="text/csv",
+        icon=":material/table_view:",
+        width="stretch",
+        key="cls_dl_csv",
+    )
+    ex2.download_button(
+        "Xuất báo cáo PDF" if lang == "vi" else "Export PDF report",
+        lambda: build_clustering_pdf_bytes(result, language=lang),
+        file_name="hose_clustering_report.pdf",
+        mime="application/pdf",
+        icon=":material/picture_as_pdf:",
+        width="stretch",
+        key="cls_dl_pdf",
+    )
+    _png_kind = "ret_vol" if chart_mode == chart_modes[1] else "pca"
+    ex3.download_button(
+        "Tải hình biểu đồ PNG" if lang == "vi" else "Download PNG chart",
+        lambda: build_clustering_chart_png_bytes(
+            result,
+            chart_kind=_png_kind,
+            highlight_item=highlight_item,
+        ),
+        file_name="hose_clustering_chart.png",
+        mime="image/png",
+        icon=":material/image:",
+        width="stretch",
+        key="cls_dl_png",
+    )
+    ex4.download_button(
+        "Xuất giải thích (.md)" if lang == "vi" else "Export explanation (.md)",
+        lambda: build_clustering_markdown_report(result, language=lang).encode("utf-8"),
+        file_name="hose_clustering_explanation.md",
+        mime="text/markdown",
+        icon=":material/description:",
+        width="stretch",
+        key="cls_dl_md",
+    )
+
+# ==============================================================================
+# LƯU & ĐỐI CHIẾU THÍ NGHIỆM TÁI LẬP ĐA CẤU HÌNH (MỞ RỘNG)
+# ==============================================================================
+st.space("small")
+bench_exp = st.expander(
+    "Thí nghiệm tái lập đa cấu hình & Consensus Score (Kỹ thuật nâng cao)"
+    if lang == "vi"
+    else "Multi-config Reproducibility Benchmark & Consensus Score (Advanced)",
+    on_change="rerun",
+    icon=":material/science:",
+)
+if bench_exp.open:
+    with bench_exp:
+        try:
+            features, sensitivity, diagnostics = build_conditional_features_cached()
+            if st.button(
+                "Chạy bộ thí nghiệm đa cấu hình & lưu artifacts" if lang == "vi" else "Run multi-config benchmark & save artifacts",
+                icon=":material/play_arrow:",
+                key="run_clustering_btn",
+            ):
                 run = run_clustering(features, random_state=42)
                 run.metadata["quality_diagnostics"] = diagnostics
                 save_run(run, features, ARTIFACT_DIR)
@@ -85,291 +524,21 @@ with st.container(border=True):
                 sensitivity.to_csv(ANALYSIS_DIR / "features_sensitivity.csv", index=False, encoding="utf-8-sig")
                 write_experiment_report(features, run, diagnostics, REPORT_DIR, sensitivity=sensitivity)
                 clear_data_caches()
-                st.session_state["clustering_completed"] = True
-            st.success(
-                "Đã lưu thử nghiệm riêng trong data/analysis, artifacts/clustering và reports; Raw/Processed không bị ghi."
-            )
-
-with st.expander("Xem ma trận đặc trưng", expanded=False, icon=":material/table_chart:"):
-    render_section_heading(
-        "Ma trận đặc trưng có điều kiện",
-        "Một dòng cho mỗi mã; không đưa Ticker hoặc nhãn rủi ro làm đặc trưng.",
-    )
-    st.dataframe(
-        features,
-        hide_index=True,
-        width="stretch",
-        alt="Ma trận đặc trưng đầu vào cho mô hình phân cụm",
-    )
-    st.caption("Volume chỉ là thống kê mô tả; chưa gọi là thanh khoản.")
-
-with st.expander("Phương pháp và cảnh báo", icon=":material/info:"):
-    st.markdown(
-        "- Return: Close(t)/Close(t-1)-1; chỉ tính khi ngày của mã kề nhau trong hợp ngày quan sát.\n"
-        "- Rolling volatility: độ lệch chuẩn mẫu 20 return kề; cửa sổ không bắc qua gap.\n"
-        "- Drawdown: tích lũy return Close theo đoạn liên tục, reset sau gap.\n"
-        "- Bản nhạy cảm loại các return chạm cờ OHLC hoặc |return| ≥ 10% khỏi phần tóm tắt; không sửa nguồn.\n"
-        "- Không dùng Adjusted Close, OHLC/ATR hoặc suy đoán corporate actions."
-    )
-
-with st.expander("Bản phân tích độ nhạy", expanded=False, icon=":material/tune:"):
-    st.caption(
-        "Return chạm cờ OHLC hoặc có |return| ≥ 10% được loại khỏi bản tóm tắt độ nhạy; dữ liệu nguồn không đổi."
-    )
-    st.dataframe(
-        sensitivity,
-        hide_index=True,
-        width="stretch",
-        alt="Bảng kiểm tra độ nhạy đặc trưng phân cụm",
-    )
-
-st.space("small")
-
-if (ARTIFACT_DIR / "clustering_metrics.csv").exists():
-    metrics = pd.read_csv(ARTIFACT_DIR / "clustering_metrics.csv")
-    stability_path = ARTIFACT_DIR / "kmeans_stability.csv"
-    profiles_path = ARTIFACT_DIR / "cluster_profiles.csv"
-
-    # Shared filter bar above tabs so all tabs share consistent filtered state
-    algorithms = sorted(metrics["Algorithm"].dropna().unique())
-    feature_sets = sorted(metrics["Feature_Set"].dropna().unique())
-    with st.container(border=True):
-        filters = st.columns(2)
-        selected_algorithms = filters[0].multiselect(
-            "Thuật toán", algorithms, default=algorithms, key="cluster_filter_algo"
-        )
-        selected_sets = filters[1].multiselect(
-            "Bộ đặc trưng", feature_sets, default=feature_sets, key="cluster_filter_set"
-        )
-    visible = metrics.loc[
-        metrics["Algorithm"].isin(selected_algorithms)
-        & metrics["Feature_Set"].isin(selected_sets)
-    ].copy()
-
-    tab_table, tab_charts, tab_profiles, tab_report = st.tabs(
-        [
-            "Bảng chỉ số & Xếp hạng",
-            "Biểu đồ so sánh",
-            "Hồ sơ cụm dẫn đầu",
-            "Tệp báo cáo",
-        ],
-        on_change="rerun",
-    )
-
-    if tab_table.open:
-        with tab_table:
-            eligible_vis = visible.dropna(subset=["Silhouette"]).sort_values("Silhouette", ascending=False)
-            if not eligible_vis.empty:
-                with st.container(border=True):
-                    render_section_heading(
-                        "Top cấu hình dẫn đầu theo từng thuật toán",
-                        "Chỉ số nội bộ: Silhouette càng cao càng tốt, Davies-Bouldin càng thấp càng tốt; cần xét cùng Noise_Count.",
-                    )
-                    top_per_algo = eligible_vis.groupby("Algorithm", as_index=False).first()
-                    if stability_path.exists():
-                        stab_df = pd.read_csv(stability_path)
-                        ari_mean = (
-                            stab_df.groupby(["Feature_Set", "Scaler", "n_clusters"], as_index=False)["ARI_vs_42"]
-                            .mean()
-                            .rename(columns={"ARI_vs_42": "Mean_ARI_Stability"})
-                        )
-                        k_list = []
-                        for p_str in top_per_algo["Parameters"]:
-                            try:
-                                k_list.append(json.loads(p_str).get("n_clusters"))
-                            except Exception:
-                                k_list.append(None)
-                        top_per_algo["n_clusters"] = k_list
-                        top_per_algo = top_per_algo.merge(
-                            ari_mean, on=["Feature_Set", "Scaler", "n_clusters"], how="left"
-                        ).drop(columns=["n_clusters"])
-                    st.dataframe(
-                        top_per_algo,
-                        hide_index=True,
-                        width="stretch",
-                        alt="Bảng các cấu hình phân cụm dẫn đầu theo từng thuật toán",
-                    )
-
-                st.space("small")
-
-            with st.container(border=True):
-                render_section_heading(
-                    "Toàn bộ cấu hình phân cụm",
-                    f"Đang hiển thị {len(visible):,}/{len(metrics):,} cấu hình. "
-                    "Lưu ý: cấu hình có Silhouette cao nhưng tỷ lệ noise lớn không mặc nhiên là tối ưu.",
+                st.success(
+                    "Đã lưu artifacts đa cấu hình vào artifacts/clustering và reports/."
+                    if lang == "vi"
+                    else "Saved multi-config artifacts to artifacts/clustering and reports/."
                 )
+            if (ARTIFACT_DIR / "clustering_metrics.csv").exists():
+                metrics_df = pd.read_csv(ARTIFACT_DIR / "clustering_metrics.csv")
+                stab_path = ARTIFACT_DIR / "kmeans_stability.csv"
+                stab_df = pd.read_csv(stab_path) if stab_path.exists() else None
+                ranked = rank_clustering_configs(metrics_df, stability=stab_df)
                 st.dataframe(
-                    visible,
+                    ranked.head(12),
                     hide_index=True,
                     width="stretch",
-                    alt="Bảng so sánh chỉ số nội bộ các cấu hình phân cụm",
+                    alt="Bảng xếp hạng đa tiêu chí các cấu hình phân cụm" if lang == "vi" else "Multi-criteria clustering configuration ranking",
                 )
-
-    if tab_charts.open:
-        with tab_charts:
-            eligible_chart = visible.dropna(subset=["Silhouette"]).copy()
-            if eligible_chart.empty:
-                st.info("Không có cấu hình nào đủ điều kiện vẽ biểu đồ với bộ lọc hiện tại.")
-            else:
-                eligible_chart["Cấu hình"] = (
-                    eligible_chart["Algorithm"].astype(str)
-                    + " · "
-                    + eligible_chart["Scaler"].astype(str)
-                    + " · "
-                    + eligible_chart["Feature_Set"].astype(str)
-                    + " · "
-                    + eligible_chart["Parameters"].astype(str)
-                )
-                c_left, c_right = st.columns(2, gap="large")
-                with c_left:
-                    with st.container(border=True):
-                        render_section_heading(
-                            "Đánh đổi Silhouette vs Davies-Bouldin",
-                            "Vùng tốt nhất nằm ở góc trên bên trái (Silhouette cao, Davies-Bouldin thấp).",
-                        )
-                        scatter_fig = px.scatter(
-                            eligible_chart,
-                            x="Davies_Bouldin",
-                            y="Silhouette",
-                            color="Algorithm",
-                            symbol="Scaler",
-                            size=eligible_chart["Metric_Sample_Count"].clip(lower=5),
-                            hover_name="Cấu hình",
-                            hover_data=["Noise_Count", "Calinski_Harabasz", "N_Clusters"],
-                            color_discrete_sequence=["#F15A29", "#18181B", "#6366F1"],
-                        )
-                        style_plotly_fig(scatter_fig, height=400, show_legend=True)
-                        scatter_fig.update_layout(
-                            xaxis_title="Davies-Bouldin (càng thấp càng tốt)",
-                            yaxis_title="Silhouette (càng cao càng tốt)",
-                        )
-                        st.plotly_chart(
-                            scatter_fig,
-                            width="stretch",
-                            alt="Biểu đồ phân tán đánh đổi giữa Silhouette và Davies-Bouldin theo thuật toán",
-                        )
-
-                with c_right:
-                    with st.container(border=True):
-                        render_section_heading(
-                            "Top 15 cấu hình Silhouette cao nhất",
-                            "So sánh các cấu hình dẫn đầu theo thuật toán và scaler.",
-                        )
-                        top15 = eligible_chart.sort_values("Silhouette", ascending=False).head(15).sort_values("Silhouette")
-                        bar_fig = px.bar(
-                            top15,
-                            x="Silhouette",
-                            y="Cấu hình",
-                            color="Algorithm",
-                            orientation="h",
-                            hover_data=["Noise_Count", "Davies_Bouldin", "Calinski_Harabasz"],
-                            color_discrete_sequence=["#F15A29", "#18181B", "#6366F1"],
-                        )
-                        bar_fig.update_traces(marker_cornerradius=5)
-                        style_plotly_fig(bar_fig, height=400, show_legend=True)
-                        bar_fig.update_layout(yaxis_title="")
-                        st.plotly_chart(
-                            bar_fig,
-                            width="stretch",
-                            alt="Biểu đồ thanh ngang Top 15 cấu hình phân cụm có điểm Silhouette cao nhất",
-                        )
-
-                if stability_path.exists():
-                    st.space("small")
-                    with st.container(border=True):
-                        render_section_heading(
-                            "Độ ổn định K-Means qua các seed (ARI vs seed 42)",
-                            "Adjusted Rand Index gần 1.0 cho thấy cụm ít phụ thuộc vào khởi tạo ngẫu nhiên.",
-                        )
-                        stab = pd.read_csv(stability_path)
-                        stab_sum = (
-                            stab.groupby(["Feature_Set", "Scaler", "n_clusters"], as_index=False)["ARI_vs_42"]
-                            .mean()
-                            .rename(columns={"ARI_vs_42": "ARI trung bình"})
-                        )
-                        stab_fig = px.line(
-                            stab_sum,
-                            x="n_clusters",
-                            y="ARI trung bình",
-                            color="Scaler",
-                            line_dash="Feature_Set",
-                            markers=True,
-                            color_discrete_sequence=["#F15A29", "#18181B"],
-                        )
-                        style_plotly_fig(stab_fig, height=320, show_legend=True)
-                        stab_fig.update_layout(xaxis_title="Số cụm k", yaxis_title="Mean ARI", yaxis_range=[0, 1.05])
-                        st.plotly_chart(
-                            stab_fig,
-                            width="stretch",
-                            alt="Độ ổn định Adjusted Rand Index của K-Means theo số cụm k và bộ chuẩn hóa",
-                        )
-
-    if tab_profiles.open:
-        with tab_profiles:
-            if not profiles_path.exists():
-                st.info("Chưa có file `cluster_profiles.csv`. Hãy bấm chạy đánh giá phân cụm.")
-            else:
-                prof_all = pd.read_csv(profiles_path)
-                best_non_noise = visible[visible["Noise_Count"].eq(0)].dropna(subset=["Silhouette"]).sort_values(
-                    "Silhouette", ascending=False
-                )
-                pick_source = best_non_noise if not best_non_noise.empty else visible.dropna(subset=["Silhouette"]).sort_values("Silhouette", ascending=False)
-                if pick_source.empty:
-                    st.info("Chưa có cấu hình hợp lệ để hiển thị hồ sơ cụm.")
-                else:
-                    cfg_options = (
-                        pick_source[["Feature_Set", "Algorithm", "Scaler", "Parameters"]]
-                        .drop_duplicates()
-                        .apply(lambda r: f"{r.Algorithm} · {r.Feature_Set} · {r.Scaler} · {r.Parameters}", axis=1)
-                        .tolist()
-                    )
-                    with st.container(border=True):
-                        chosen_label = st.selectbox("Chọn cấu hình xem hồ sơ đặc trưng", cfg_options, key="ml_profile_cfg")
-                        parts = [p.strip() for p in chosen_label.split(" · ", 3)]
-                        sub_prof = prof_all[
-                            prof_all["Algorithm"].eq(parts[0])
-                            & prof_all["Feature_Set"].eq(parts[1])
-                            & prof_all["Scaler"].eq(parts[2])
-                            & prof_all["Parameters"].eq(parts[3])
-                        ].copy()
-                        st.dataframe(
-                            sub_prof,
-                            hide_index=True,
-                            width="stretch",
-                            alt="Bảng hồ sơ đặc trưng trung vị và danh sách mã thuộc từng cụm của cấu hình đã chọn",
-                        )
-
-    if tab_report.open:
-        with tab_report:
-            with st.container(border=True):
-                render_section_heading(
-                    "Xuất báo cáo & artifacts",
-                    "Tệp được tạo từ lần chạy gần nhất, kèm metadata và cảnh báo về cơ sở giá.",
-                )
-                dl1, dl2 = st.columns(2)
-                report = REPORT_DIR / "BAO_CAO_THU_NGHIEM_PHAN_CUM_CO_DIEU_KIEN.md"
-                if report.exists():
-                    dl1.download_button(
-                        "Tải báo cáo Markdown",
-                        report.read_bytes(),
-                        file_name=report.name,
-                        mime="text/markdown",
-                        icon=":material/description:",
-                        width="stretch",
-                    )
-                metrics_path = ARTIFACT_DIR / "clustering_metrics.csv"
-                if metrics_path.exists():
-                    dl2.download_button(
-                        "Tải bảng chỉ số CSV",
-                        metrics_path.read_bytes(),
-                        file_name=metrics_path.name,
-                        mime="text/csv",
-                        icon=":material/download:",
-                        width="stretch",
-                    )
-
-    st.caption("Xem chi tiết từng mã cổ phiếu và bản đồ PCA 2D tương tác tại trang Tra cứu mã.")
-else:
-    st.info(
-        "Chưa có lần chạy phân cụm. Hãy xem ma trận đặc trưng, sau đó bấm nút chạy để tạo đầu ra có thể tái lập."
-    )
+        except Exception as exc:
+            st.error(f"{'Không thể chạy bộ thí nghiệm đa cấu hình' if lang == 'vi' else 'Benchmark failed'}: {exc}")
