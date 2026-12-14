@@ -17,6 +17,7 @@ PAGES = [
     "pages/07_Mo_hinh.py",
     "pages/08_Settings.py",
     "pages/09_Stock_Prediction_Simulator.py",
+    "pages/10_HOSE_AI_Assistant.py",
 ]
 
 

@@ -265,8 +265,18 @@ with st.container(border=True):
                 tr("Đạt kiểm tra", "Passed", _lang) if result.is_valid else tr("Cần xử lý", "Action needed", _lang),
             )
 
+            clean_df, excluded_rows = filter_valid_ohlcv_rows(result.data)
             if result.errors:
-                st.error(tr("Chưa thể xác nhận dữ liệu. Sửa file nguồn hoặc ánh xạ lại các cột:", "Cannot confirm dataset yet. Fix source file or re-map columns:", _lang))
+                if not clean_df.empty:
+                    st.warning(
+                        tr(
+                            f"Phát hiện vấn đề ở một số ít dòng, nhưng vẫn còn **{len(clean_df):,} dòng sạch** có thể hợp nhất ngay bên dưới (file gốc trong `data/raw/` vẫn giữ nguyên):",
+                            f"A few rows failed strict checks, but **{len(clean_df):,} valid rows** are ready to merge right below (raw file remains untouched):",
+                            _lang,
+                        )
+                    )
+                else:
+                    st.error(tr("Chưa thể xác nhận dữ liệu. Sửa file nguồn hoặc ánh xạ lại các cột:", "Cannot confirm dataset yet. Fix source file or re-map columns:", _lang))
                 for issue in result.errors:
                     st.markdown(f"- {issue}")
             elif not saved_path:
@@ -275,6 +285,88 @@ with st.container(border=True):
                 st.success(tr("Các kiểm tra bắt buộc đã đạt. File gốc vẫn được giữ nguyên.", "Required checks passed. Original raw file remains intact.", _lang))
             for warning in result.warnings:
                 st.warning(warning)
+
+            # Action panel placed directly below validation summary so users can confirm/merge immediately without scrolling past large previews
+            confirmation_key = f"{digest}:{result.ticker}:{tuple(mapping.items())}"
+            confirmed = st.session_state.confirmed_uploads.get(confirmation_key)
+            if confirmed:
+                st.success(tr(f"Đã xác nhận bản dữ liệu: {Path(confirmed).relative_to(PROJECT_ROOT)}", f"Dataset confirmed: {Path(confirmed).relative_to(PROJECT_ROOT)}", _lang))
+            elif saved_path:
+                can_commit = False
+                data_to_merge = result.data
+                if result.is_valid:
+                    can_commit = True
+                elif not clean_df.empty:
+                    allow_clean_merge = st.checkbox(
+                        tr(
+                            f"Bỏ qua {excluded_rows:,} dòng vi phạm OHLC/thiếu/trùng để hợp nhất ngay {len(clean_df):,} dòng sạch vào hệ thống (file gốc trong data/raw/ vẫn giữ nguyên)",
+                            f"Exclude {excluded_rows:,} flagged/duplicate rows and merge {len(clean_df):,} clean rows now (raw file stays untouched)",
+                            _lang,
+                        ),
+                        value=True,
+                        key=f"allow_clean_{digest}_{result.ticker}",
+                    )
+                    if allow_clean_merge:
+                        can_commit = True
+                        data_to_merge = clean_df
+
+                if can_commit:
+                    if st.button(
+                        tr(
+                            f"Xác nhận & Hợp nhất {len(data_to_merge):,} dòng vào hệ thống",
+                            f"Confirm & Merge {len(data_to_merge):,} rows into universe",
+                            _lang,
+                        ),
+                        icon=":material/check_circle:",
+                        type="primary",
+                        key=f"confirm_{digest}_{result.ticker}",
+                        help=tr("Lưu bản CSV đã kiểm định và hợp nhất vào staging dùng chung cho toàn bộ trang.", "Save validated CSV and merge into shared staging for all workspace modules.", _lang),
+                    ):
+                        try:
+                            clean_tickers = sorted(
+                                data_to_merge["Ticker"].dropna().astype(str).str.strip().str.upper().unique().tolist()
+                            )
+                            confirmed_path = save_confirmed_copy(
+                                data_to_merge,
+                                uploaded_file.name,
+                                clean_tickers[0] if len(clean_tickers) == 1 else "MULTI",
+                                PROJECT_ROOT,
+                            )
+                            st.session_state.confirmed_uploads[confirmation_key] = str(confirmed_path)
+                            merged_rows = merge_staging(data_to_merge)
+                            clear_data_caches()
+                            updated_universe = get_active_universe_tickers()
+                            batch_stats = analyze_ticker_batch(data_to_merge)
+                            record_upload_event(
+                                filename=uploaded_file.name,
+                                raw_path=str(saved_path.relative_to(PROJECT_ROOT)),
+                                tickers=clean_tickers,
+                                rows_ingested=len(data_to_merge),
+                                rows_excluded=0 if result.is_valid else excluded_rows,
+                                total_universe_after=len(updated_universe),
+                                date_min=f"{pd.to_datetime(data_to_merge['Date']).min():%Y-%m-%d}",
+                                date_max=f"{pd.to_datetime(data_to_merge['Date']).max():%Y-%m-%d}",
+                                uploaded_by=_uploader_name,
+                                ticker_summary=batch_stats.to_dict("records"),
+                            )
+                            st.success(
+                                tr(
+                                    f"Đã tiếp nhận & hợp nhất {len(data_to_merge):,} dòng ({', '.join(clean_tickers)})! "
+                                    f"Tập thể dữ liệu hiện có **{len(updated_universe)} mã**, đã đồng bộ sang Tổng quan, Tra cứu mã, Analytics, Phân cụm, Dự báo & Simulator.",
+                                    f"Merged {len(data_to_merge):,} rows ({', '.join(clean_tickers)})! "
+                                    f"Shared universe now holds **{len(updated_universe)} tickers** across Overview, Lookup, Analytics, Clustering, Forecast & Simulator.",
+                                    _lang,
+                                )
+                            )
+                            if not batch_stats.empty:
+                                st.dataframe(
+                                    batch_stats,
+                                    hide_index=True,
+                                    width="stretch",
+                                    alt=tr("Phân tích nhanh từng mã vừa hợp nhất vào hệ thống", "Quick per-ticker analysis for merged batch", _lang),
+                                )
+                        except OSError as exc:
+                            st.error(f"Không thể lưu bản dữ liệu đã xác nhận: {exc}")
 
             if result.invalid_price_count and {"Open", "High", "Low", "Close", "Volume"}.issubset(result.data.columns):
                 d_chk = result.data
@@ -357,88 +449,6 @@ with st.container(border=True):
                 width="stretch",
                 alt=tr("Bản xem trước dữ liệu OHLCV sau khi ánh xạ trường chuẩn", "Mapped canonical OHLCV preview", _lang),
             )
-
-            confirmation_key = f"{digest}:{result.ticker}:{tuple(mapping.items())}"
-            confirmed = st.session_state.confirmed_uploads.get(confirmation_key)
-            if confirmed:
-                st.success(tr(f"Đã xác nhận bản dữ liệu: {Path(confirmed).relative_to(PROJECT_ROOT)}", f"Dataset confirmed: {Path(confirmed).relative_to(PROJECT_ROOT)}", _lang))
-            elif saved_path:
-                clean_df, excluded_rows = filter_valid_ohlcv_rows(result.data)
-                can_commit = False
-                data_to_merge = result.data
-                if result.is_valid:
-                    can_commit = True
-                elif not clean_df.empty:
-                    allow_clean_merge = st.checkbox(
-                        tr(
-                            f"Tôi đồng ý bỏ qua {excluded_rows:,} dòng vi phạm OHLC/thiếu/trùng ở trên để hợp nhất {len(clean_df):,} dòng sạch vào hệ thống (file gốc trong data/raw/ vẫn giữ nguyên)",
-                            f"Exclude the {excluded_rows:,} flagged/duplicate rows above and merge all {len(clean_df):,} valid rows into the shared universe (raw file stays untouched)",
-                            _lang,
-                        ),
-                        value=False,
-                        key=f"allow_clean_{digest}_{result.ticker}",
-                    )
-                    if allow_clean_merge:
-                        can_commit = True
-                        data_to_merge = clean_df
-
-                if can_commit:
-                    if st.button(
-                        tr(
-                            f"Xác nhận & Hợp nhất {len(data_to_merge):,} dòng vào hệ thống",
-                            f"Confirm & Merge {len(data_to_merge):,} rows into universe",
-                            _lang,
-                        ),
-                        icon=":material/check_circle:",
-                        type="primary",
-                        key=f"confirm_{digest}_{result.ticker}",
-                        help=tr("Lưu bản CSV đã kiểm định và hợp nhất vào staging dùng chung cho toàn bộ trang.", "Save validated CSV and merge into shared staging for all workspace modules.", _lang),
-                    ):
-                        try:
-                            clean_tickers = sorted(
-                                data_to_merge["Ticker"].dropna().astype(str).str.strip().str.upper().unique().tolist()
-                            )
-                            confirmed_path = save_confirmed_copy(
-                                data_to_merge,
-                                uploaded_file.name,
-                                clean_tickers[0] if len(clean_tickers) == 1 else "MULTI",
-                                PROJECT_ROOT,
-                            )
-                            st.session_state.confirmed_uploads[confirmation_key] = str(confirmed_path)
-                            merged_rows = merge_staging(data_to_merge)
-                            clear_data_caches()
-                            updated_universe = get_active_universe_tickers()
-                            batch_stats = analyze_ticker_batch(data_to_merge)
-                            record_upload_event(
-                                filename=uploaded_file.name,
-                                raw_path=str(saved_path.relative_to(PROJECT_ROOT)),
-                                tickers=clean_tickers,
-                                rows_ingested=len(data_to_merge),
-                                rows_excluded=0 if result.is_valid else excluded_rows,
-                                total_universe_after=len(updated_universe),
-                                date_min=f"{pd.to_datetime(data_to_merge['Date']).min():%Y-%m-%d}",
-                                date_max=f"{pd.to_datetime(data_to_merge['Date']).max():%Y-%m-%d}",
-                                uploaded_by=_uploader_name,
-                                ticker_summary=batch_stats.to_dict("records"),
-                            )
-                            st.success(
-                                tr(
-                                    f"Đã tiếp nhận & hợp nhất {len(data_to_merge):,} dòng ({', '.join(clean_tickers)})! "
-                                    f"Tập thể dữ liệu hiện có **{len(updated_universe)} mã**, đã đồng bộ sang Tổng quan, Tra cứu mã, Analytics, Phân cụm, Dự báo & Simulator.",
-                                    f"Merged {len(data_to_merge):,} rows ({', '.join(clean_tickers)})! "
-                                    f"Shared universe now holds **{len(updated_universe)} tickers** across Overview, Lookup, Analytics, Clustering, Forecast & Simulator.",
-                                    _lang,
-                                )
-                            )
-                            if not batch_stats.empty:
-                                st.dataframe(
-                                    batch_stats,
-                                    hide_index=True,
-                                    width="stretch",
-                                    alt=tr("Phân tích nhanh từng mã vừa hợp nhất vào hệ thống", "Quick per-ticker analysis for merged batch", _lang),
-                                )
-                        except OSError as exc:
-                            st.error(f"Không thể lưu bản dữ liệu đã xác nhận: {exc}")
 
 st.space("small")
 

@@ -39,6 +39,7 @@ NAV: dict[str, tuple[str, str, str, str]] = {
     "Phân cụm": ("pages/05_Machine_Learning.py", "Intelligence", ":material/hub:", "Phân cụm doanh nghiệp (ML)"),
     "Dự báo & Paper Trading": ("pages/07_Mo_hinh.py", "Execution", ":material/account_balance_wallet:", "Mô hình dự báo & Paper Trading"),
     "Stock Prediction Simulator": ("pages/09_Stock_Prediction_Simulator.py", "Execution", ":material/sports_esports:", "Stock Prediction Simulator · Tiền ảo theo giá thị trường"),
+    "HOSE AI Assistant": ("pages/10_HOSE_AI_Assistant.py", "Intelligence", ":material/smart_toy:", "HOSE AI Assistant · Trợ lý phân tích dữ liệu HOSE"),
     "Settings": ("pages/08_Settings.py", "System", ":material/settings:", "Cài đặt hệ thống"),
 }
 
@@ -49,6 +50,7 @@ PRIMARY_RAIL = [
     "Phân cụm",
     "Dự báo & Paper Trading",
     "Stock Prediction Simulator",
+    "HOSE AI Assistant",
 ]
 SECONDARY_RAIL = [
     "Dữ liệu",

@@ -126,3 +126,11 @@ Bản nâng cấp chuyên sâu giữ nguyên 43 mã cổ phiếu HOSE, toàn b�
 Xem thêm:
 - [Hướng dẫn cấu hình API Key](docs/API_KEY_CONFIGURATION.md)
 - [Kiến trúc và luồng dữ liệu](docs/ARCHITECTURE_AND_DATA_FLOW.md)
+- [HOSE AI Assistant · Kiến trúc & Hướng dẫn](docs/AI_ASSISTANT_GUIDE.md)
+
+## HOSE AI Assistant
+
+Nền tảng tích hợp trợ lý **HOSE AI Assistant** (`pages/10_HOSE_AI_Assistant.py`, `src/ai/`) khai thác trực tiếp dữ liệu thật trong HOSE Analytics:
+- Trả lời song ngữ **Tiếng Việt / English**, hỗ trợ **Chế độ người mới bắt đầu**, bảng số liệu & biểu đồ ECharts 2D nội tuyến (nến Nhật, đường chuẩn hóa so sánh mã, cột top lợi suất).
+- Truy xuất có kiểm soát (chỉ-đọc) từ `Processed + Staging`, `Tra cứu mã`, `Analytics`, `Phân cụm`, `Trung tâm mô hình & Backtest` và `Data Quality`; kèm siêu dữ liệu kiểm chứng (`Ticker`, `Period`, `Source`, `Latest Date`, `Data Status`).
+- Hỗ trợ nối **Gemini API** hoặc **OpenAI-compatible REST API** qua biến môi trường / `.streamlit/secrets.toml`, kiểm tra kết nối trung thực, tự động dự phòng về bộ phân tích Python nội bộ (`local_fallback`) khi mất kết nối hoặc chưa có API Key, và lưu lịch sử trò chuyện cách ly theo từng `user_id` tại `data/ai_assistant.db`.

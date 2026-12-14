@@ -76,16 +76,6 @@ render_page_header(
         _lang,
     ),
 )
-st.warning(
-    tr(
-        "Dữ liệu CafeF có đơn vị giá gốc là nghìn đồng (đã nhân 1.000 để quy đổi VND tham khảo). "
-        "Cluster ID là nhãn kỹ thuật từ Close chưa xác minh Corporate Actions, không phải khuyến nghị đầu tư.",
-        "CafeF source prices are quoted in thousands of VND (multiplied by 1,000 for reference VND). "
-        "Cluster IDs are technical labels derived from Close without corporate-action verification and are not investment advice.",
-        _lang,
-    ),
-    icon=":material/info:",
-)
 
 try:
     raw = load_processed_cached()
@@ -122,7 +112,7 @@ tab_lookup, tab_board, tab_cluster = st.tabs(
 if tab_lookup.open:
     with tab_lookup:
         with st.container(border=True):
-            c_sym, c_hor = st.columns([1.2, 1.8], vertical_alignment="bottom")
+            c_sym, c_hor, c_ai = st.columns([1.15, 1.55, 0.95], vertical_alignment="bottom")
             selected_ticker = c_sym.selectbox(
                 tr("Chọn mã cổ phiếu", "Select ticker", _lang),
                 tickers,
@@ -144,6 +134,27 @@ if tab_lookup.open:
                 )
                 or horizon_opts[1]
             )
+            if c_ai.button(
+                tr(f"Hỏi AI mã {selected_ticker}", f"Ask AI · {selected_ticker}", _lang),
+                icon=":material/smart_toy:",
+                width="stretch",
+                key=f"lookup_ask_ai_{_lang}",
+            ):
+                _h_days_map = {
+                    "3 tháng": 92, "3 months": 92,
+                    "6 tháng": 183, "6 months": 183,
+                    "1 năm": 365, "1 year": 365,
+                    "Toàn bộ": None, "All": None,
+                }
+                st.session_state["ai_context_ticker"] = selected_ticker
+                st.session_state["ai_context_horizon_days"] = _h_days_map.get(horizon_label, 183)
+                st.session_state["ai_pending_prompt"] = (
+                    f"Phân tích mã {selected_ticker} trong khung {horizon_label.lower()}."
+                    if _lang == "vi"
+                    else f"Analyze ticker {selected_ticker} over {horizon_label.lower()}."
+                )
+                st.session_state.hose_nav = "HOSE AI Assistant"
+                st.rerun()
 
         ticker_raw = raw[raw["Ticker"].eq(selected_ticker)].sort_values("Date").copy()
         tech_all = compute_ticker_technicals(ticker_raw, price_multiplier=CAFEF_PRICE_MULTIPLIER)

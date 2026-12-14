@@ -15,6 +15,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "nav.Phân cụm": {"vi": "Phân cụm", "en": "Clustering"},
     "nav.Dự báo & Paper Trading": {"vi": "Dự báo & Paper Trading", "en": "Forecast & Paper"},
     "nav.Stock Prediction Simulator": {"vi": "Stock Prediction Simulator", "en": "Stock Prediction Simulator"},
+    "nav.HOSE AI Assistant": {"vi": "HOSE AI Assistant", "en": "HOSE AI Assistant"},
     "nav.Settings": {"vi": "Cài đặt", "en": "Settings"},
     "grp.Workspace": {"vi": "Không gian làm việc", "en": "Workspace"},
     "grp.Records": {"vi": "Dữ liệu", "en": "Records"},
