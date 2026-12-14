@@ -134,6 +134,25 @@ class StockDataImportTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), content)
             self.assertEqual(second.read_bytes(), content)
 
+    def test_vietstock_aliases_ma_and_khoi_luong_khop_lenh_with_multiple_tickers(self):
+        frame = pd.DataFrame(
+            {
+                "Mã": ["AAA", "AAM", "ACG"],
+                "Ngày": ["27/12/2021", "27/12/2021", "27/12/2021"],
+                "Giá mở cửa": [21.35, 11.2, 60.0],
+                "Giá cao nhất": [22.25, 11.5, 61.5],
+                "Giá thấp nhất": [21.05, 11.0, 59.5],
+                "Giá đóng cửa": [21.9, 11.4, 61.0],
+                "Khối lượng khớp lệnh": [8671300, 12000, 45000],
+            }
+        )
+        mapping = suggest_column_mapping(frame.columns)
+        self.assertEqual(mapping["Ticker"], "Mã")
+        self.assertEqual(mapping["Volume"], "Khối lượng khớp lệnh")
+        result = validate_stock_frame(frame, mapping)
+        self.assertTrue(result.is_valid)
+        self.assertEqual(result.ticker, "AAA, AAM, ACG")
+
 
 if __name__ == "__main__":
     unittest.main()

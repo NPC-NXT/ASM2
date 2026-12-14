@@ -136,21 +136,40 @@ with st.container(border=True):
             raw_frame = None
 
         if raw_frame is not None:
+            suggestions = suggest_column_mapping(raw_frame.columns)
+            sym_guess = suggestions.get("Ticker")
+            preview_df = raw_frame.head(20)
+            if sym_guess and sym_guess in raw_frame.columns:
+                uniq_syms = raw_frame[sym_guess].dropna().astype(str).str.strip().str.upper()
+                counts_s = uniq_syms.value_counts()
+                if len(counts_s) > 1:
+                    top_summary = ", ".join(f"{k} ({int(v):,})" for k, v in counts_s.head(8).items())
+                    more_suffix = f" (+{len(counts_s) - 8} ...)" if len(counts_s) > 8 else ""
+                    st.info(
+                        tr(
+                            f"Phát hiện **{len(counts_s)} mã cổ phiếu** trong cùng 1 file (cột `{sym_guess}`): {top_summary}{more_suffix}. "
+                            "Bảng xem trước dưới đây trích mẫu đại diện từng mã.",
+                            f"Detected **{len(counts_s)} tickers** in one file (column `{sym_guess}`): {top_summary}{more_suffix}. "
+                            "Preview below samples rows from each ticker.",
+                            _lang,
+                        ),
+                        icon=":material/layers:",
+                    )
+                    preview_df = raw_frame.groupby(sym_guess, sort=False).head(5).head(30)
+
             st.caption(
                 tr(
-                    f"Đã đọc {len(raw_frame):,} dòng · {len(raw_frame.columns)} cột. Xem trước 20 dòng đầu:",
-                    f"Read {len(raw_frame):,} rows · {len(raw_frame.columns)} columns. First 20 rows preview:",
+                    f"Đã đọc {len(raw_frame):,} dòng · {len(raw_frame.columns)} cột. Xem trước dữ liệu:",
+                    f"Read {len(raw_frame):,} rows · {len(raw_frame.columns)} columns. Data preview:",
                     _lang,
                 )
             )
             st.dataframe(
-                raw_frame.head(20),
+                preview_df,
                 hide_index=True,
                 width="stretch",
-                alt=tr("Bản xem trước 20 dòng đầu của tệp lịch sử giao dịch vừa tải lên", "Preview first 20 uploaded rows", _lang),
+                alt=tr("Bản xem trước của tệp lịch sử giao dịch vừa tải lên", "Preview of uploaded trading history file", _lang),
             )
-
-            suggestions = suggest_column_mapping(raw_frame.columns)
             columns = [str(column) for column in raw_frame.columns]
             mapping: dict[str, str | None] = {}
 
@@ -239,6 +258,59 @@ with st.container(border=True):
                 st.success(tr("Các kiểm tra bắt buộc đã đạt. File gốc vẫn được giữ nguyên.", "Required checks passed. Original raw file remains intact.", _lang))
             for warning in result.warnings:
                 st.warning(warning)
+
+            if result.invalid_price_count and {"Open", "High", "Low", "Close", "Volume"}.issubset(result.data.columns):
+                d_chk = result.data
+                px_chk = d_chk[["Open", "High", "Low", "Close"]]
+                bad_mask = (
+                    (px_chk <= 0).any(axis=1)
+                    | (d_chk["Volume"] < 0)
+                    | (d_chk["Low"] > d_chk["High"])
+                    | (d_chk["Low"] > d_chk["Open"])
+                    | (d_chk["Low"] > d_chk["Close"])
+                    | (d_chk["High"] < d_chk["Open"])
+                    | (d_chk["High"] < d_chk["Close"])
+                ).fillna(False)
+                bad_rows = d_chk.loc[bad_mask]
+                if not bad_rows.empty:
+                    with st.expander(
+                        tr(
+                            f"Xem {len(bad_rows)} dòng vi phạm quy tắc giá OHLC trong file gốc",
+                            f"Inspect {len(bad_rows)} OHLC anomaly rows in source file",
+                            _lang,
+                        )
+                    ):
+                        st.dataframe(
+                            bad_rows.head(50),
+                            hide_index=True,
+                            width="stretch",
+                            alt=tr("Các dòng vi phạm quy tắc OHLC dương hoặc High/Low", "Rows violating OHLC bounds", _lang),
+                        )
+
+            if "Ticker" in result.data.columns and result.data["Ticker"].dropna().nunique() > 1:
+                per_sym = (
+                    result.data.dropna(subset=["Ticker"])
+                    .groupby("Ticker", as_index=False)
+                    .agg(
+                        Rows=("Ticker", "count"),
+                        From=("Date", "min"),
+                        To=("Date", "max"),
+                    )
+                )
+                with st.expander(
+                    tr(
+                        f"Thống kê {len(per_sym)} mã cổ phiếu trong file đã ánh xạ",
+                        f"Summary of {len(per_sym)} tickers in mapped file",
+                        _lang,
+                    ),
+                    expanded=True,
+                ):
+                    st.dataframe(
+                        per_sym,
+                        hide_index=True,
+                        width="stretch",
+                        alt=tr("Bảng số dòng và khoảng thời gian theo từng mã cổ phiếu", "Row count and date range per ticker", _lang),
+                    )
 
             if result.missing_counts:
                 with st.expander(tr("Chi tiết giá trị thiếu và kiểu dữ liệu", "Missing values and data type details", _lang)):

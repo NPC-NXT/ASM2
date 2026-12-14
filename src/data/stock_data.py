@@ -44,11 +44,11 @@ _ALIASES = {
     },
     "Volume": {
         "volume", "trading_volume", "khoi_luong", "khoi_luong_giao_dich",
-        "kl_giao_dich",
+        "kl_giao_dich", "khoi_luong_khop_lenh", "kl_khop_lenh", "kl", "vol",
     },
     "Ticker": {
-        "ticker", "symbol", "stock_code", "ma_ck", "ma_co_phieu",
-        "ma_chung_khoan", "ma_cp",
+        "ticker", "symbol", "stock_code", "ma", "ma_ck", "ma_co_phieu",
+        "ma_chung_khoan", "ma_cp", "ticker_symbol",
     },
 }
 
