@@ -265,13 +265,29 @@ class MarketDataProvider:
             self.cache.append_bars(pd.DataFrame(bar_rows), market_mode="SIMULATED_MARKET")
         return count
 
+    def active_universe_tickers(self) -> list[str]:
+        """Return RESEARCH_TICKERS union any validated tickers added via Staging."""
+        raw = self.load_research_data()
+        if raw.empty or "Ticker" not in raw.columns:
+            return list(RESEARCH_TICKERS)
+        present = set(raw["Ticker"].dropna().astype(str).str.strip().str.upper().unique())
+        return sorted(set(RESEARCH_TICKERS) | present)
+
     def get_market_board(self, *, market_mode: str = "REAL_MARKET_DATA") -> pd.DataFrame:
-        """Return normalized Trading Market board across all 43 HOSE tickers."""
-        board = self.cache.list_quotes(market_mode=market_mode, ensure_universe=RESEARCH_TICKERS)
+        """Return normalized Trading Market board across active HOSE + staged tickers."""
+        universe = self.active_universe_tickers()
+        board = self.cache.list_quotes(market_mode=market_mode, ensure_universe=universe)
+        missing_syms = set(board.loc[~board["is_supported"], "ticker"].astype(str))
         if not board["is_supported"].any():
-            # Seed initial reference rows read-only from Research dataset (tagged HISTORICAL)
             self.seed_trading_cache_from_research(market_mode=market_mode)
-            board = self.cache.list_quotes(market_mode=market_mode, ensure_universe=RESEARCH_TICKERS)
+            board = self.cache.list_quotes(market_mode=market_mode, ensure_universe=universe)
+        elif missing_syms:
+            raw = self.load_research_data()
+            if not raw.empty and "Ticker" in raw.columns:
+                raw_syms = set(raw["Ticker"].dropna().astype(str).str.strip().str.upper().unique())
+                if missing_syms & raw_syms:
+                    self.seed_trading_cache_from_research(market_mode=market_mode, overwrite_existing=False)
+                    board = self.cache.list_quotes(market_mode=market_mode, ensure_universe=universe)
         return board
 
     def get_valid_settlement_price(

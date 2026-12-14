@@ -268,26 +268,6 @@ with st.container(border=True):
                     st.success(tr(f"Đã cập nhật {updated} mã.", f"Updated {updated} tickers.", lang))
                     st.rerun()
 
-if market_mode == "SIMULATED_MARKET":
-    st.warning(
-        tr(
-            "CHẾ ĐỘ LUYỆN TẬP (SIMULATED MARKET): Nến & giá đang biến động giả lập theo thời gian thực để bạn đặt UP/DOWN và thấy thắng/thua trực tiếp trên biểu đồ; tách biệt hoàn toàn với REAL MARKET DATA và Research Data.",
-            "PRACTICE MODE (SIMULATED MARKET): Candles move with live simulated ticks so you can test UP/DOWN predictions and watch WIN/LOSS outcomes on the chart; strictly separated from REAL MARKET DATA & Research Data.",
-            lang,
-        ),
-        icon=":material/science:",
-    )
-else:
-    st.info(
-        tr(
-            "Luồng Trading Market Data tách biệt hoàn toàn với Research Data (43 mã HOSE). Biểu đồ giữ nguyên dữ liệu lịch sử thật (không tự vẽ biến động giả) cho tới khi bạn gắn API Key hoặc chuyển sang SIMULATED MARKET ở phía trên.",
-            "Trading Market Data is isolated from Research Data (43 HOSE tickers). Charts strictly stay historical until a live API Key is connected or you switch to SIMULATED MARKET above.",
-            lang,
-        ),
-        icon=":material/verified_user:",
-        title=tr("REAL MARKET DATA · Bảo toàn dữ liệu nghiên cứu", "REAL MARKET DATA · Research Integrity Preserved", lang),
-    )
-
 board_df = provider.get_market_board(market_mode=market_mode)
 
 # Check if user has older REAL_MARKET_DATA orders stuck while no live API is configured
@@ -394,11 +374,11 @@ render_kpi_grid([
     },
     {
         "icon": "layers",
-        "label": tr("Độ phủ rổ 43 mã HOSE", "43 HOSE Coverage", lang),
-        "value": f"{int(board_df['is_supported'].sum())}/{len(RESEARCH_TICKERS)}",
+        "label": tr("Độ phủ rổ cổ phiếu", "Market Ticker Coverage", lang),
+        "value": f"{int(board_df['is_supported'].sum())}/{len(board_df)}",
         "delta": market_mode,
         "delta_tone": "neu",
-        "caption": tr("Giá HOSE gốc theo VND", "Native HOSE VND quotes", lang),
+        "caption": tr("Giá HOSE gốc theo VND (Processed + Staging)", "Native VND quotes (Processed + Staging)", lang),
     },
 ])
 

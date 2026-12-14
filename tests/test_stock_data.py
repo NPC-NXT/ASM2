@@ -153,6 +153,72 @@ class StockDataImportTests(unittest.TestCase):
         self.assertTrue(result.is_valid)
         self.assertEqual(result.ticker, "AAA, AAM, ACG")
 
+    def test_clean_filter_staging_expansion_and_upload_audit(self):
+        from src.data.research import (
+            analyze_ticker_batch,
+            get_active_universe_tickers,
+            list_upload_events,
+            merge_staging,
+            record_upload_event,
+        )
+        from src.data.stock_data import filter_valid_ohlcv_rows
+
+        frame = pd.DataFrame(
+            {
+                "Date": ["2024-01-02", "2024-01-03", "2024-01-02", "2024-01-02"],
+                "Ticker": ["AAA", "AAA", "AAM", "ACG"],
+                "Open": [20.0, 21.0, 10.0, 107.8],  # ACG row violates Open > High
+                "High": [21.0, 22.0, 10.5, 105.9],
+                "Low": [19.5, 20.5, 9.8, 105.9],
+                "Close": [20.5, 21.8, 10.2, 105.9],
+                "Volume": [1000, 1500, 500, 2000],
+            }
+        )
+        clean, excluded = filter_valid_ohlcv_rows(frame)
+        self.assertEqual(excluded, 1)
+        self.assertEqual(len(clean), 3)
+        self.assertEqual(set(clean["Ticker"]), {"AAA", "AAM"})
+
+        with TemporaryDirectory() as tmp:
+            proc_p = Path(tmp) / "processed.csv"
+            stag_p = Path(tmp) / "staging.csv"
+            hist_p = Path(tmp) / "history.jsonl"
+            pd.DataFrame(
+                {
+                    "Date": ["2024-01-02"],
+                    "Ticker": ["FPT"],
+                    "Open": [100.0],
+                    "High": [102.0],
+                    "Low": [99.0],
+                    "Close": [101.0],
+                    "Volume": [5000],
+                }
+            ).to_csv(proc_p, index=False)
+
+            merge_staging(clean, path=stag_p)
+            universe = get_active_universe_tickers(proc_p, stag_p)
+            self.assertEqual(universe, ["AAA", "AAM", "FPT"])
+            stats = analyze_ticker_batch(clean)
+            self.assertEqual(set(stats["Mã CP"]), {"AAA", "AAM"})
+
+            record_upload_event(
+                filename="multi.csv",
+                raw_path="data/raw/multi.csv",
+                tickers=["AAA", "AAM"],
+                rows_ingested=len(clean),
+                rows_excluded=excluded,
+                total_universe_after=len(universe),
+                date_min="2024-01-02",
+                date_max="2024-01-03",
+                uploaded_by="tester",
+                ticker_summary=stats.to_dict("records"),
+                path=hist_p,
+            )
+            ev = list_upload_events(path=hist_p)
+            self.assertEqual(len(ev), 1)
+            self.assertEqual(int(ev.iloc[0]["total_universe_after"]), 3)
+            self.assertIn("AAA", str(ev.iloc[0]["tickers"]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -362,6 +362,46 @@ def file_digest(content: bytes) -> str:
     return sha256(content).hexdigest()
 
 
+def filter_valid_ohlcv_rows(frame: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Extract only rows satisfying all canonical OHLCV & unique (Ticker, Date) invariants.
+
+    Never mutates caller input; used only upon explicit user opt-in to skip bad source rows.
+    """
+    if frame.empty or not set(CANONICAL_FIELDS).issubset(frame.columns):
+        return frame.iloc[0:0].copy(), len(frame)
+
+    clean = frame.loc[:, list(CANONICAL_FIELDS)].copy()
+    clean["Date"] = pd.to_datetime(clean["Date"], format="mixed", errors="coerce", dayfirst=True)
+    clean["Ticker"] = (
+        clean["Ticker"].astype("string").str.strip().str.upper().replace("", pd.NA)
+    )
+    for col in NUMERIC_FIELDS:
+        clean[col] = pd.to_numeric(clean[col], errors="coerce")
+
+    clean = clean.dropna(subset=list(CANONICAL_FIELDS))
+    finite_mask = pd.Series(True, index=clean.index)
+    for col in NUMERIC_FIELDS:
+        finite_mask &= np.isfinite(clean[col])
+    clean = clean.loc[finite_mask]
+
+    valid_mask = (
+        (clean["Open"] > 0)
+        & (clean["High"] > 0)
+        & (clean["Low"] > 0)
+        & (clean["Close"] > 0)
+        & (clean["Volume"] >= 0)
+        & (clean["Low"] <= clean["High"])
+        & (clean["Low"] <= clean["Open"])
+        & (clean["Low"] <= clean["Close"])
+        & (clean["High"] >= clean["Open"])
+        & (clean["High"] >= clean["Close"])
+    )
+    clean = clean.loc[valid_mask].drop_duplicates(subset=["Ticker", "Date"], keep="last")
+    clean = clean.sort_values(["Ticker", "Date"], kind="stable").reset_index(drop=True)
+    excluded = max(0, len(frame) - len(clean))
+    return clean, excluded
+
+
 
 
 

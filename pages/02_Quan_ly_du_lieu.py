@@ -12,13 +12,23 @@ from src.dashboard_ui import (
     render_section_heading,
 )
 from src.data.cache import clear_data_caches, load_processed_cached
-from src.data.research import STAGING_PATH, clear_staging, merge_staging
+from src.data.research import (
+    STAGING_PATH,
+    analyze_ticker_batch,
+    clear_staging,
+    get_active_universe_tickers,
+    list_upload_events,
+    merge_staging,
+    record_upload_event,
+)
 from src.i18n import tr
+from src.preferences import format_timestamp_display
 from src.data.stock_data import (
     CANONICAL_FIELDS,
     PLANNED_TICKERS,
     StockFileError,
     file_digest,
+    filter_valid_ohlcv_rows,
     read_stock_file,
     save_confirmed_copy,
     save_original_file,
@@ -64,6 +74,11 @@ if STAGING_PATH.exists():
         staged_count = len(pd.read_csv(STAGING_PATH, low_memory=False))
     except Exception:
         staged_count = 0
+active_universe = get_active_universe_tickers()
+_cur_user = st.session_state.get("auth_user") or {}
+_uploader_name = str(_cur_user.get("username") or _cur_user.get("full_name") or "local_user")
+_tz_name = str(_prefs.get("timezone", "Asia/Ho_Chi_Minh"))
+_date_fmt = str(_prefs.get("date_format", "DD/MM/YYYY"))
 
 render_kpi_grid([
     {
@@ -83,9 +98,11 @@ render_kpi_grid([
     },
     {
         "icon": "layers",
-        "label": tr("Bản ghi staging", "Staged rows", _lang),
-        "value": f"{staged_count:,}",
-        "caption": tr("Hợp nhất vào phân tích & mô hình", "Merged into analytics & models", _lang),
+        "label": tr("Tổng số mã đang dùng", "Active ticker universe", _lang),
+        "value": str(len(active_universe)),
+        "delta": tr(f"+{staged_count:,} dòng staging", f"+{staged_count:,} staged rows", _lang),
+        "delta_tone": "pos" if staged_count > 0 else "neu",
+        "caption": tr("Đồng bộ cho toàn bộ trang & mô hình", "Synced across analytics, ML & simulator", _lang),
     },
 ])
 
@@ -331,8 +348,11 @@ with st.container(border=True):
                     )
 
             st.caption(tr("Bản xem trước sau ánh xạ (không xóa dòng):", "Mapped preview (zero row drops):", _lang))
+            preview_mapped = result.data.head(20)
+            if "Ticker" in result.data.columns and result.data["Ticker"].dropna().nunique() > 1:
+                preview_mapped = result.data.groupby("Ticker", sort=False).head(5).head(30)
             st.dataframe(
-                result.data.head(20),
+                preview_mapped,
                 hide_index=True,
                 width="stretch",
                 alt=tr("Bản xem trước dữ liệu OHLCV sau khi ánh xạ trường chuẩn", "Mapped canonical OHLCV preview", _lang),
@@ -342,31 +362,83 @@ with st.container(border=True):
             confirmed = st.session_state.confirmed_uploads.get(confirmation_key)
             if confirmed:
                 st.success(tr(f"Đã xác nhận bản dữ liệu: {Path(confirmed).relative_to(PROJECT_ROOT)}", f"Dataset confirmed: {Path(confirmed).relative_to(PROJECT_ROOT)}", _lang))
-            elif result.is_valid and saved_path:
-                if st.button(
-                    tr("Xác nhận dữ liệu để sử dụng", "Confirm dataset for use", _lang),
-                    icon=":material/check_circle:",
-                    type="primary",
-                    key=f"confirm_{digest}_{result.ticker}",
-                    help=tr("Lưu bản CSV đã ánh xạ vào data/processed/. File gốc không bị sửa.", "Save mapped CSV copy to data/processed/. Raw file stays unchanged.", _lang),
-                ):
-                    try:
-                        confirmed_path = save_confirmed_copy(
-                            result.data,
-                            uploaded_file.name,
-                            result.ticker if result.ticker and ", " not in result.ticker else "MULTI",
-                            PROJECT_ROOT,
-                        )
-                        st.session_state.confirmed_uploads[confirmation_key] = str(confirmed_path)
-                        merged_rows = merge_staging(result.data)
-                        clear_data_caches()
-                        st.success(
-                            f"Đã xác nhận và đưa dữ liệu vào staging dùng chung: "
-                            f"{confirmed_path.relative_to(PROJECT_ROOT)} · "
-                            f"{merged_rows:,} dòng staging sau hợp nhất."
-                        )
-                    except OSError as exc:
-                        st.error(f"Không thể lưu bản dữ liệu đã xác nhận: {exc}")
+            elif saved_path:
+                clean_df, excluded_rows = filter_valid_ohlcv_rows(result.data)
+                can_commit = False
+                data_to_merge = result.data
+                if result.is_valid:
+                    can_commit = True
+                elif not clean_df.empty:
+                    allow_clean_merge = st.checkbox(
+                        tr(
+                            f"Tôi đồng ý bỏ qua {excluded_rows:,} dòng vi phạm OHLC/thiếu/trùng ở trên để hợp nhất {len(clean_df):,} dòng sạch vào hệ thống (file gốc trong data/raw/ vẫn giữ nguyên)",
+                            f"Exclude the {excluded_rows:,} flagged/duplicate rows above and merge all {len(clean_df):,} valid rows into the shared universe (raw file stays untouched)",
+                            _lang,
+                        ),
+                        value=False,
+                        key=f"allow_clean_{digest}_{result.ticker}",
+                    )
+                    if allow_clean_merge:
+                        can_commit = True
+                        data_to_merge = clean_df
+
+                if can_commit:
+                    if st.button(
+                        tr(
+                            f"Xác nhận & Hợp nhất {len(data_to_merge):,} dòng vào hệ thống",
+                            f"Confirm & Merge {len(data_to_merge):,} rows into universe",
+                            _lang,
+                        ),
+                        icon=":material/check_circle:",
+                        type="primary",
+                        key=f"confirm_{digest}_{result.ticker}",
+                        help=tr("Lưu bản CSV đã kiểm định và hợp nhất vào staging dùng chung cho toàn bộ trang.", "Save validated CSV and merge into shared staging for all workspace modules.", _lang),
+                    ):
+                        try:
+                            clean_tickers = sorted(
+                                data_to_merge["Ticker"].dropna().astype(str).str.strip().str.upper().unique().tolist()
+                            )
+                            confirmed_path = save_confirmed_copy(
+                                data_to_merge,
+                                uploaded_file.name,
+                                clean_tickers[0] if len(clean_tickers) == 1 else "MULTI",
+                                PROJECT_ROOT,
+                            )
+                            st.session_state.confirmed_uploads[confirmation_key] = str(confirmed_path)
+                            merged_rows = merge_staging(data_to_merge)
+                            clear_data_caches()
+                            updated_universe = get_active_universe_tickers()
+                            batch_stats = analyze_ticker_batch(data_to_merge)
+                            record_upload_event(
+                                filename=uploaded_file.name,
+                                raw_path=str(saved_path.relative_to(PROJECT_ROOT)),
+                                tickers=clean_tickers,
+                                rows_ingested=len(data_to_merge),
+                                rows_excluded=0 if result.is_valid else excluded_rows,
+                                total_universe_after=len(updated_universe),
+                                date_min=f"{pd.to_datetime(data_to_merge['Date']).min():%Y-%m-%d}",
+                                date_max=f"{pd.to_datetime(data_to_merge['Date']).max():%Y-%m-%d}",
+                                uploaded_by=_uploader_name,
+                                ticker_summary=batch_stats.to_dict("records"),
+                            )
+                            st.success(
+                                tr(
+                                    f"Đã tiếp nhận & hợp nhất {len(data_to_merge):,} dòng ({', '.join(clean_tickers)})! "
+                                    f"Tập thể dữ liệu hiện có **{len(updated_universe)} mã**, đã đồng bộ sang Tổng quan, Tra cứu mã, Analytics, Phân cụm, Dự báo & Simulator.",
+                                    f"Merged {len(data_to_merge):,} rows ({', '.join(clean_tickers)})! "
+                                    f"Shared universe now holds **{len(updated_universe)} tickers** across Overview, Lookup, Analytics, Clustering, Forecast & Simulator.",
+                                    _lang,
+                                )
+                            )
+                            if not batch_stats.empty:
+                                st.dataframe(
+                                    batch_stats,
+                                    hide_index=True,
+                                    width="stretch",
+                                    alt=tr("Phân tích nhanh từng mã vừa hợp nhất vào hệ thống", "Quick per-ticker analysis for merged batch", _lang),
+                                )
+                        except OSError as exc:
+                            st.error(f"Không thể lưu bản dữ liệu đã xác nhận: {exc}")
 
 st.space("small")
 
@@ -481,9 +553,63 @@ with st.container(border=True):
             ):
                 clear_staging()
                 clear_data_caches()
+                rem_u = get_active_universe_tickers()
+                record_upload_event(
+                    filename="staging_reset",
+                    raw_path="",
+                    tickers=[],
+                    rows_ingested=0,
+                    rows_excluded=0,
+                    total_universe_after=len(rem_u),
+                    date_min="",
+                    date_max="",
+                    uploaded_by=_uploader_name,
+                    action="CLEAR_STAGING",
+                )
                 st.success(tr("Đã xóa staging. Dữ liệu Processed gốc vẫn được giữ nguyên.", "Staging cleared. Base Processed data intact.", _lang))
                 st.rerun()
         except Exception as exc:
             st.error(f"Error: {exc}")
     else:
         st.caption(tr("Chưa có dữ liệu staging. Xác nhận một file hợp lệ để đưa dữ liệu vào dùng chung.", "No staged rows yet.", _lang))
+
+st.space("small")
+
+with st.container(border=True):
+    render_section_heading(
+        tr("Nhật ký tiếp nhận & Phân tích các lần đẩy dữ liệu", "Dataset Ingestion Audit & Batch Analysis", _lang),
+        tr("Lưu lại thời gian đẩy, tài khoản, các mã đã hợp nhất và tổng số mã toàn hệ thống.", "Tracks upload timestamp, user, ingested tickers, and total active universe count.", _lang),
+    )
+    events_df = list_upload_events(limit=50)
+    if events_df.empty:
+        st.caption(tr("Chưa có lịch sử hợp nhất dữ liệu nào được ghi nhận.", "No dataset merge history recorded yet.", _lang))
+    else:
+        disp_ev = events_df.copy()
+        disp_ev["Thời gian" if _lang == "vi" else "Time"] = disp_ev["timestamp_utc"].map(
+            lambda ts: format_timestamp_display(ts, tz_name=_tz_name, date_format=_date_fmt)
+        )
+        cols_ev = [c for c in [
+            "Thời gian" if _lang == "vi" else "Time",
+            "action", "uploaded_by", "filename", "tickers",
+            "rows_ingested", "rows_excluded", "total_universe_after", "date_min", "date_max",
+        ] if c in disp_ev.columns]
+        st.dataframe(
+            disp_ev[cols_ev],
+            hide_index=True,
+            width="stretch",
+            alt=tr("Nhật ký thời gian đẩy file và phân tích từng đợt hợp nhất dữ liệu", "Timestamped dataset ingestion history", _lang),
+        )
+        if STAGING_PATH.exists():
+            try:
+                staged_raw = pd.read_csv(STAGING_PATH, low_memory=False)
+                staged_analysis = analyze_ticker_batch(staged_raw)
+                if not staged_analysis.empty:
+                    st.caption(tr("Phân tích các mã đang có trong phần dữ liệu bổ sung (Staging):", "Per-ticker analytics for active staged additions:", _lang))
+                    st.dataframe(
+                        staged_analysis,
+                        hide_index=True,
+                        width="stretch",
+                        alt=tr("Thống kê phân tích cho các mã cổ phiếu vừa đẩy thêm vào hệ thống", "Per-ticker stats for staged stocks", _lang),
+                    )
+            except Exception:
+                pass
