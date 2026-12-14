@@ -341,6 +341,7 @@ with st.sidebar:
             type="primary" if is_active else "secondary",
             help=disp_tip,
         ):
+            st.session_state["acct_dialog_section"] = None
             st.session_state.hose_nav = label
             st.rerun()
 
@@ -357,6 +358,7 @@ with st.sidebar:
             type="primary" if is_active else "secondary",
             help=disp_tip,
         ):
+            st.session_state["acct_dialog_section"] = None
             st.session_state.hose_nav = label
             st.rerun()
 

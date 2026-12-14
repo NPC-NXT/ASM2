@@ -453,6 +453,61 @@ class PredictionSimulatorTests(unittest.TestCase):
             )
             self.assertEqual(p_fast["horizon_code"], "30s")
 
+    def test_play_history_handles_nan_ledger_rows_and_persists_per_account_win_loss(self):
+        from src.account_views import build_play_history_display_rows
+        from src.currency import get_active_fx_rate
+
+        u1 = self.users.resolve_auth_user({"user_id": 101, "username": "alice", "full_name": "Alice", "email": "alice@example.com"})
+        u2 = self.users.resolve_auth_user({"user_id": 202, "username": "bob", "full_name": "Bob", "email": "bob@example.com"})
+        self.assertEqual(u1["user_id"], "auth_101")
+        self.assertEqual(u2["user_id"], "auth_202")
+
+        t0 = datetime(2026, 3, 2, 3, 0, tzinfo=timezone.utc)
+        t1 = datetime(2026, 3, 2, 3, 1, tzinfo=timezone.utc)
+        p1 = self.preds.place_prediction(
+            user_id="auth_101", ticker="FPT", direction="UP", horizon_code="30s",
+            stake_usd=200.0, entry_price=50_000.0, entry_time_utc=t0, expires_at_utc=t1,
+            market_mode="SIMULATED_MARKET", data_status="SIMULATED",
+        )
+        self.settle.settle_prediction(p1["prediction_id"], user_id="auth_101", settlement_price=51_000.0, settlement_time_utc=t1)
+        p2 = self.preds.place_prediction(
+            user_id="auth_202", ticker="HPG", direction="DOWN", horizon_code="1m",
+            stake_usd=300.0, entry_price=28_000.0, entry_time_utc=t0, expires_at_utc=t1,
+            market_mode="SIMULATED_MARKET", data_status="SIMULATED",
+        )
+        self.settle.settle_prediction(p2["prediction_id"], user_id="auth_202", settlement_price=29_000.0, settlement_time_utc=t1)
+
+        # Re-open from disk with a fresh SimulatorStore to verify persistence & isolation
+        reopened = SimulatorStore(self.store.db_path)
+        acct_svc2 = PaperAccountService(reopened)
+        hist_repo2 = TradingHistoryRepository(reopened)
+        a1 = acct_svc2.get_account("auth_101")
+        a2 = acct_svc2.get_account("auth_202")
+        self.assertEqual(a1["wins"], 1)
+        self.assertEqual(a1["losses"], 0)
+        self.assertAlmostEqual(a1["win_rate_pct"], 100.0)
+        self.assertEqual(a2["wins"], 0)
+        self.assertEqual(a2["losses"], 1)
+        self.assertAlmostEqual(a2["win_rate_pct"], 0.0)
+
+        # Ledger contains INITIAL_GRANT where prediction_id is NULL (becomes float NaN in pandas)
+        hist1 = hist_repo2.list_user_predictions("auth_101")
+        ledger1 = hist_repo2.list_cash_ledger("auth_101")
+        self.assertTrue(ledger1["prediction_id"].isna().any())
+        rows = build_play_history_display_rows(
+            hist1,
+            ledger1,
+            lang="vi",
+            cur_code="USD",
+            tz_name="Asia/Ho_Chi_Minh",
+            date_fmt="DD/MM/YYYY",
+            fx=get_active_fx_rate(),
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["Kết quả"], "WIN")
+        self.assertIn("$10,000.00", rows[0]["Số dư trước"])
+        self.assertIn("$10,160.00", rows[0]["Số dư sau"])
+
 
 class MLUpgradeTests(unittest.TestCase):
     def test_clustering_consensus_and_peers(self):
