@@ -25,6 +25,7 @@ data/paper_trading/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/user_settings.json
 logs/
 artifacts/clustering/
 reports/eda/
