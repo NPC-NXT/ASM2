@@ -266,7 +266,7 @@ if tab_risk.open:
                     ],
                     height=340,
                     y_title="Drawdown (%)",
-                    value_formatter=".2f",
+                    value_formatter="%.2f",
                     alt=tr(f"Biểu đồ sụt giảm từ đỉnh Drawdown của mã {ticker}", f"Drawdown chart for {ticker}", _lang),
                     key=f"eda_dd_{ticker}",
                 )
@@ -291,7 +291,7 @@ if tab_risk.open:
                     ],
                     height=340,
                     y_title=tr("Biến động (%/năm)", "Volatility (%/yr)", _lang),
-                    value_formatter=".2f",
+                    value_formatter="%.2f",
                     alt=tr(f"Biến động năm hóa 20 phiên của mã {ticker}", f"20-day annualized volatility for {ticker}", _lang),
                     key=f"eda_vol_{ticker}",
                 )
@@ -374,7 +374,7 @@ if tab_compare.open:
                         height=400,
                         show_legend=True,
                         y_title=tr("Chỉ số (Gốc = 100)", "Index (Base = 100)", _lang),
-                        value_formatter=".2f",
+                        value_formatter="%.2f",
                         alt=tr("Biểu đồ so sánh hiệu suất giá chuẩn hóa về gốc 100 của nhóm cổ phiếu được chọn", "Normalized base-100 performance comparison chart", _lang),
                         key="eda_base100_line",
                     )

@@ -86,14 +86,15 @@ def _extract_countup_attrs(value_str: str) -> str:
     )
 
 
-def apply_dashboard_style() -> None:
-    """Apply Verity V14 luxury coral + obsidian + motion styling layer."""
+def apply_dashboard_style(theme: str = "light") -> None:
+    """Apply Verity V14 luxury coral + obsidian + motion styling layer (light or dark)."""
+    is_dark = str(theme).strip().lower() == "dark"
     st.html("""
     <style>
     :root {
-      --sv-canvas: #F4F5F8;
+      --sv-canvas: #FFFFFF;
       --sv-surface: #FFFFFF;
-      --sv-soft: #F1F3F8;
+      --sv-soft: #F4F5F8;
       --sv-ink: #14151A;
       --sv-muted: #64748B;
       --sv-subtle: #94A3B8;
@@ -148,6 +149,41 @@ def apply_dashboard_style() -> None:
       font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     }
 
+    /* Prevent jarring dimmed/washed-out screen flash during quick reruns & page switches */
+    [data-stale="true"],
+    [data-testid="stAppViewBlockContainer"] [data-stale="true"],
+    .stElementContainer[data-stale="true"] {
+      opacity: 1 !important;
+      transition: none !important;
+    }
+
+    /* Compact icon-only Light/Dark toggle button in top bar */
+    .st-key-workspace_theme_toggle {
+      display: flex !important;
+      justify-content: flex-end !important;
+    }
+    .st-key-workspace_theme_toggle button {
+      width: 40px !important;
+      min-width: 40px !important;
+      max-width: 40px !important;
+      height: 40px !important;
+      min-height: 40px !important;
+      padding: 0 !important;
+      border-radius: 999px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+    .st-key-workspace_theme_toggle button > div {
+      gap: 0 !important;
+      justify-content: center !important;
+      align-items: center !important;
+    }
+    .st-key-workspace_theme_toggle button [data-testid="stIconMaterial"] {
+      font-size: 20px !important;
+      margin: 0 !important;
+    }
+
     [data-testid="stAppViewContainer"] {
       background:
         radial-gradient(740px 360px at 94% -4%, rgba(241, 90, 41, 0.09), transparent 68%),
@@ -158,7 +194,19 @@ def apply_dashboard_style() -> None:
 
     header[data-testid="stHeader"],
     [data-testid="stHeader"],
-    [data-testid="stToolbar"],
+    [data-testid="stToolbar"] {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      height: 0 !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      pointer-events: none !important;
+    }
+
+    [data-testid="stToolbarActions"],
+    [data-testid="stAppDeployButton"],
+    [data-testid="stMainMenu"],
     [data-testid="stDecoration"],
     [data-testid="stStatusWidget"],
     #MainMenu {
@@ -166,6 +214,44 @@ def apply_dashboard_style() -> None:
       height: 0 !important;
       min-height: 0 !important;
       visibility: hidden !important;
+    }
+
+    /* Keep sidebar reopen (>>) button cleanly visible and floating when sidebar is collapsed */
+    [data-testid="stExpandSidebarButton"],
+    [data-testid="stExpandSidebarButton"] button {
+      pointer-events: auto !important;
+      visibility: visible !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+    [data-testid="stExpandSidebarButton"] {
+      position: fixed !important;
+      top: 14px !important;
+      left: 14px !important;
+      width: 38px !important;
+      height: 38px !important;
+      border-radius: 12px !important;
+      background: #FFFFFF !important;
+      border: 1px solid #E5E7EB !important;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12) !important;
+      z-index: 999999 !important;
+      color: #F15A29 !important;
+      transition: transform 0.16s var(--sv-ease), border-color 0.16s ease !important;
+    }
+    [data-testid="stExpandSidebarButton"]:hover {
+      border-color: #F15A29 !important;
+      transform: scale(1.06);
+    }
+    [data-testid="stExpandSidebarButton"] button {
+      width: 100% !important;
+      height: 100% !important;
+      padding: 0 !important;
+      color: #F15A29 !important;
+      background: transparent !important;
+    }
+    [data-testid="stApp"]:has([data-testid="stExpandSidebarButton"]) .sv-topbar {
+      padding-left: 3.1rem !important;
     }
 
     [data-testid="stMain"] .block-container {
@@ -346,7 +432,6 @@ def apply_dashboard_style() -> None:
       margin: 0;
       gap: 10px;
       flex-wrap: wrap;
-      animation: svFadeIn 0.35s var(--sv-ease) both;
     }
     .sv-top-brand {
       display: inline-flex;
@@ -440,7 +525,6 @@ def apply_dashboard_style() -> None:
     }
     .sv-page-header {
       margin: 0.2rem 0 1.15rem;
-      animation: svFadeUp 0.42s var(--sv-ease) both;
     }
     .sv-page-eyebrow {
       display: inline-flex;
@@ -517,8 +601,7 @@ def apply_dashboard_style() -> None:
       color: #FFFFFF;
       box-shadow: 0 18px 38px -16px rgba(241, 90, 41, 0.52), 0 4px 12px rgba(212, 52, 24, 0.18);
       margin-bottom: 1.2rem;
-      animation: svFadeUp 0.48s var(--sv-ease) both;
-      transition: transform 0.24s var(--sv-ease), box-shadow 0.24s var(--sv-ease);
+      transition: transform 0.2s var(--sv-ease), box-shadow 0.2s var(--sv-ease);
     }
     .sv-hero-card:hover {
       transform: translateY(-2px);
@@ -640,12 +723,11 @@ def apply_dashboard_style() -> None:
       border-radius: var(--sv-radius);
       padding: 1.1rem 1.25rem 1.15rem;
       box-shadow: var(--sv-shadow);
-      transition: transform 0.22s var(--sv-ease), box-shadow 0.22s var(--sv-ease), border-color 0.22s ease;
+      transition: transform 0.18s var(--sv-ease), box-shadow 0.18s var(--sv-ease), border-color 0.18s ease;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       min-height: 136px;
-      animation: svFadeUp 0.46s var(--sv-ease) both;
     }
     .sv-kpi-card:nth-child(1) { animation-delay: 0.04s; }
     .sv-kpi-card:nth-child(2) { animation-delay: 0.10s; }
@@ -1063,8 +1145,7 @@ def apply_dashboard_style() -> None:
       border-bottom: 1px solid #F1F3F8;
       gap: 10px;
       border-radius: 12px;
-      transition: background 0.16s ease, transform 0.16s var(--sv-ease);
-      animation: svFadeUp 0.42s var(--sv-ease) both;
+      transition: background 0.15s ease, transform 0.15s var(--sv-ease);
     }
     .sv-rank-row:nth-child(1) { animation-delay: 0.04s; }
     .sv-rank-row:nth-child(2) { animation-delay: 0.08s; }
@@ -1282,6 +1363,332 @@ def apply_dashboard_style() -> None:
     </style>
     """)
 
+    if is_dark:
+        st.html("""
+        <style>
+        :root {
+          color-scheme: dark;
+          --sv-canvas: #090B10;
+          --sv-surface: #12151E;
+          --sv-soft: #181C28;
+          --sv-ink: #F3F5F9;
+          --sv-muted: #9AA4B8;
+          --sv-subtle: #64748B;
+          --sv-border: #232838;
+          --sv-border-hover: rgba(241, 90, 41, 0.52);
+          --sv-coral-soft: rgba(241, 90, 41, 0.16);
+          --sv-coral-border: rgba(241, 90, 41, 0.34);
+          --sv-shadow: 0 4px 14px rgba(0, 0, 0, 0.38), 0 14px 32px -14px rgba(0, 0, 0, 0.55);
+          --sv-shadow-hover: 0 10px 28px -8px rgba(241, 90, 41, 0.28), 0 6px 18px rgba(0, 0, 0, 0.45);
+        }
+
+        html, body,
+        [data-testid="stApp"],
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"] {
+          background-color: #090B10 !important;
+          color: #F3F5F9 !important;
+        }
+        [data-testid="stAppViewContainer"] {
+          background:
+            radial-gradient(760px 380px at 94% -4%, rgba(241, 90, 41, 0.11), transparent 68%),
+            radial-gradient(560px 280px at 6% 8%, rgba(99, 102, 241, 0.08), transparent 68%),
+            #090B10 !important;
+          color: #F3F5F9 !important;
+        }
+
+        /* Dark Slim Sidebar Rail */
+        [data-testid="stSidebar"] {
+          background: #0E1118 !important;
+          border-right: 1px solid #1E2331 !important;
+          box-shadow: 4px 0 28px -12px rgba(0, 0, 0, 0.65) !important;
+        }
+        [data-testid="stExpandSidebarButton"] {
+          background: #141822 !important;
+          border-color: #2A3142 !important;
+          color: #FF8259 !important;
+        }
+        [data-testid="stExpandSidebarButton"] button {
+          color: #FF8259 !important;
+        }
+        .sv-rail-user-badge {
+          background: linear-gradient(135deg, #272D3D 0%, #141822 100%) !important;
+          border-color: #0E1118 !important;
+          color: #F8FAFC !important;
+        }
+        .sv-rail-divider {
+          background: #232838 !important;
+        }
+        [data-testid="stSidebar"] button[data-testid^="stBaseButton-"],
+        [data-testid="stSidebar"] .stButton > button {
+          color: #9AA4B8 !important;
+        }
+        [data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"]:hover,
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover {
+          background: rgba(241, 90, 41, 0.16) !important;
+          color: #FF8259 !important;
+        }
+
+        /* Topbar & Typography */
+        .sv-top-brand { color: #F8FAFC !important; }
+        .sv-crumbs, .sv-status-pill {
+          background: #12151E !important;
+          border-color: #232838 !important;
+          color: #9AA4B8 !important;
+          box-shadow: none !important;
+        }
+        .sv-crumbs .sv-crumb-sep { color: #475569 !important; }
+        .sv-crumbs .sv-crumb-active { color: #F8FAFC !important; }
+
+        .sv-page-eyebrow, .sv-card-stat {
+          background: rgba(241, 90, 41, 0.15) !important;
+          border-color: rgba(241, 90, 41, 0.35) !important;
+          color: #FF8259 !important;
+        }
+        h1, h2, h3, h4, h5, h6,
+        [data-testid="stMarkdownContainer"] p,
+        [data-testid="stMarkdownContainer"] li,
+        [data-testid="stMarkdownContainer"] strong,
+        [data-testid="stWidgetLabel"] p,
+        [data-testid="stCaptionContainer"] {
+          color: #E2E8F0;
+        }
+        [data-testid="stCaptionContainer"] p,
+        [data-testid="stCaptionContainer"] {
+          color: #9AA4B8 !important;
+        }
+        [data-testid="stMarkdownContainer"] code {
+          background: #1A1F2E !important;
+          color: #FF9470 !important;
+          border: 1px solid #2A3042;
+        }
+
+        /* Containers, Cards, Metrics, Expanders, Alerts */
+        [data-testid="stVerticalBlockBorderWrapper"] {
+          background: #12151E !important;
+          border-color: #232838 !important;
+        }
+        [data-testid="stVerticalBlockBorderWrapper"]:hover {
+          border-color: #31384D !important;
+        }
+        .sv-kpi-card {
+          background: #12151E !important;
+          border-color: #232838 !important;
+        }
+        .sv-kpi-card.coral, .sv-kpi-card.mint {
+          background: linear-gradient(135deg, #FF6D3F 0%, #F14B24 55%, #D83619 100%) !important;
+          border-color: transparent !important;
+        }
+        .sv-kpi-card:not(.coral):not(.mint) .sv-kpi-ic-chip {
+          background: rgba(255, 255, 255, 0.07) !important;
+        }
+        .sv-delta-pos { background: rgba(16, 185, 129, 0.16) !important; color: #34D399 !important; }
+        .sv-delta-neg { background: rgba(239, 68, 68, 0.16) !important; color: #F87171 !important; }
+        .sv-delta-neu { background: #1C2130 !important; color: #CBD5E1 !important; }
+
+        [data-testid="stMetric"] {
+          background: #12151E !important;
+          border-color: #232838 !important;
+        }
+        [data-testid="stMetricLabel"] p { color: #9AA4B8 !important; }
+        [data-testid="stMetricValue"] { color: #F8FAFC !important; }
+
+        [data-testid="stExpander"] {
+          background: #12151E !important;
+          border-color: #232838 !important;
+        }
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary p,
+        [data-testid="stExpander"] summary svg {
+          color: #F1F5F9 !important;
+          fill: #F1F5F9 !important;
+        }
+        [data-testid="stAlert"] {
+          background: #161A26 !important;
+          border-color: #282F42 !important;
+          color: #E2E8F0 !important;
+        }
+
+        /* Tabs */
+        .stTabs [data-baseweb="tab-list"] {
+          border-bottom-color: #232838 !important;
+        }
+        .stTabs [data-baseweb="tab"] {
+          color: #9AA4B8 !important;
+        }
+        .stTabs [aria-selected="true"] {
+          color: #FFFFFF !important;
+        }
+
+        /* Main Buttons, Icon Theme Button, Tooltips & Popover Trigger */
+        [data-testid="stMain"] .stButton > button:not([data-testid="stBaseButton-primary"]):not([kind="primary"]),
+        [data-testid="stMain"] .stDownloadButton > button,
+        [data-testid="stMain"] [data-testid="stPopover"] > button,
+        [data-testid="stMain"] [data-testid="stPopoverButton"] {
+          background: #161A26 !important;
+          border: 1px solid #2A3042 !important;
+          color: #F1F5F9 !important;
+        }
+        [data-testid="stMain"] .stButton > button:not([data-testid="stBaseButton-primary"]):not([kind="primary"]):hover,
+        [data-testid="stMain"] .stDownloadButton > button:hover,
+        [data-testid="stMain"] [data-testid="stPopover"] > button:hover,
+        [data-testid="stMain"] [data-testid="stPopoverButton"]:hover {
+          background: rgba(241, 90, 41, 0.14) !important;
+          border-color: #F15A29 !important;
+          color: #FF8A65 !important;
+        }
+        .st-key-workspace_theme_toggle button {
+          background: #161A26 !important;
+          border: 1px solid #2E3548 !important;
+          color: #FBBF24 !important;
+        }
+        .st-key-workspace_theme_toggle button:hover {
+          background: rgba(251, 191, 36, 0.14) !important;
+          border-color: #FBBF24 !important;
+          color: #FDE68A !important;
+        }
+        [data-testid="stTooltipContent"],
+        [data-baseweb="tooltip"] [data-baseweb="popover"] > div,
+        [data-baseweb="tooltip"] > div {
+          background: #181D2B !important;
+          color: #F1F5F9 !important;
+          border: 1px solid #2E3548 !important;
+        }
+
+        /* Segmented Control & Pills */
+        [data-testid="stButtonGroup"] [role="radiogroup"] {
+          background: #12151E !important;
+          border-color: #262C3D !important;
+          box-shadow: none !important;
+        }
+        [data-testid="stButtonGroup"] [role="radiogroup"] button[data-variant="segmented_control"],
+        [data-testid="stButtonGroup"] button[data-variant="pills"] {
+          color: #9AA4B8 !important;
+        }
+        [data-testid="stButtonGroup"] button[data-variant="pills"] {
+          background: #161A26 !important;
+          border-color: #2A3042 !important;
+        }
+        [data-testid="stButtonGroup"] [role="radiogroup"] button[data-variant="segmented_control"]:hover,
+        [data-testid="stButtonGroup"] button[data-variant="pills"]:hover {
+          background: rgba(241, 90, 41, 0.16) !important;
+          color: #FF8A65 !important;
+        }
+        [data-testid="stButtonGroup"] [role="radiogroup"] button[data-variant="segmented_control"][data-selected="true"],
+        [data-testid="stButtonGroup"] [role="radiogroup"] button[data-variant="segmented_control"][aria-checked="true"],
+        [data-testid="stButtonGroup"] button[data-variant="pills"][data-selected="true"],
+        [data-testid="stButtonGroup"] button[data-variant="pills"][aria-pressed="true"] {
+          background: linear-gradient(135deg, #FF6D3F 0%, #E8471E 100%) !important;
+          color: #FFFFFF !important;
+          border-color: transparent !important;
+          box-shadow: 0 4px 12px rgba(241, 90, 41, 0.35) !important;
+        }
+
+        /* BaseWeb Inputs, Selects, Dropdowns, Popovers, Dialogs */
+        [data-baseweb="select"] > div,
+        [data-baseweb="select"] > div > div,
+        [data-baseweb="input"] > div,
+        [data-baseweb="base-input"],
+        [data-testid="stNumberInput"] input,
+        [data-testid="stTextInput"] input,
+        [data-testid="stDateInput"] input,
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stFileUploaderDropzone"] {
+          background-color: #161A26 !important;
+          border-color: #2A3042 !important;
+          color: #F3F5F9 !important;
+        }
+        [data-baseweb="select"] span,
+        [data-baseweb="select"] div,
+        [data-baseweb="select"] input,
+        [data-baseweb="input"] input,
+        [data-baseweb="select"] svg {
+          color: #F3F5F9 !important;
+          fill: #9AA4B8 !important;
+        }
+        [data-baseweb="tag"] {
+          background-color: rgba(241, 90, 41, 0.2) !important;
+          color: #FFD0C0 !important;
+        }
+        [data-baseweb="popover"],
+        [data-baseweb="popover"] > div,
+        [data-testid="stPopoverBody"],
+        [data-baseweb="menu"],
+        [role="listbox"],
+        [data-testid="stDialog"] [role="dialog"] {
+          background-color: #141822 !important;
+          border: 1px solid #2A3042 !important;
+          color: #F3F5F9 !important;
+        }
+        [role="option"] {
+          background-color: #141822 !important;
+          color: #E2E8F0 !important;
+        }
+        [role="option"]:hover,
+        [role="option"][aria-selected="true"] {
+          background-color: #1E2436 !important;
+          color: #FFFFFF !important;
+        }
+        [data-testid="stNumberInput"] button {
+          background-color: #1D2231 !important;
+          color: #E2E8F0 !important;
+          border-color: #2A3042 !important;
+        }
+        [data-testid="stCheckbox"] label p,
+        [data-testid="stToggle"] label p,
+        [data-testid="stRadio"] label p {
+          color: #E2E8F0 !important;
+        }
+        hr { border-color: #232838 !important; }
+
+        /* DataFrames: deep dark surface + smart hue-preserving canvas inversion */
+        [data-testid="stDataFrame"] {
+          background: #12151E !important;
+          border-color: #232838 !important;
+        }
+        [data-testid="stDataFrame"] canvas {
+          filter: invert(0.925) hue-rotate(180deg) contrast(0.96);
+        }
+
+        /* Segmented Bar, Ranking List, Podium, Ticker Chips */
+        .sv-segbar-track { background: #1A1F2E !important; }
+        .sv-legend-left { color: #CBD5E1 !important; }
+        .sv-rank-row { border-bottom-color: #1E2331 !important; }
+        .sv-rank-row:hover { background: rgba(241, 90, 41, 0.1) !important; }
+        .sv-mono-avatar {
+          background: #1B2030 !important;
+          border-color: #2A3042 !important;
+          color: #F1F5F9 !important;
+        }
+        .sv-pill.pos { background: rgba(16, 185, 129, 0.16) !important; color: #34D399 !important; }
+        .sv-pill.neg { background: rgba(239, 68, 68, 0.16) !important; color: #F87171 !important; }
+        .sv-pill.neu { background: #1E2434 !important; color: #CBD5E1 !important; }
+        .sv-podium-avatar {
+          background: #1B2030 !important;
+          border-color: #2A3042 !important;
+          color: #F8FAFC !important;
+        }
+        .sv-podium-badge {
+          background: #F15A29 !important;
+          border-color: #12151E !important;
+        }
+        .sv-podium-bar.rank-2 {
+          background: linear-gradient(180deg, #272D3F 0%, #1B202E 100%) !important;
+          border: 1px solid #323950;
+        }
+        .sv-podium-bar.rank-3 {
+          background: linear-gradient(180deg, rgba(241, 90, 41, 0.25) 0%, rgba(241, 90, 41, 0.12) 100%) !important;
+          color: #FF9470 !important;
+          border-color: rgba(241, 90, 41, 0.38) !important;
+        }
+        .ticker {
+          background: rgba(241, 90, 41, 0.16) !important;
+          color: #FF9470 !important;
+          border-color: rgba(241, 90, 41, 0.35) !important;
+        }
+        </style>
+        """)
+
 
     st.html(
         """
@@ -1304,50 +1711,8 @@ def apply_dashboard_style() -> None:
 
 
 def _inject_countup_runner() -> None:
-    """Animate numeric KPI counters smoothly (Framer Motion count-up effect)."""
-    st.html(
-        """
-        <script>
-        (function() {
-          const nodes = document.querySelectorAll('[data-countup]:not([data-counted="1"])');
-          if (!nodes.length) return;
-          const duration = 680;
-          nodes.forEach((el, idx) => {
-            el.setAttribute('data-counted', '1');
-            const target = parseFloat(el.getAttribute('data-countup'));
-            if (!isFinite(target)) return;
-            const tpl = el.getAttribute('data-template') || '__NUM__';
-            const decimals = parseInt(el.getAttribute('data-decimals') || '0', 10);
-            const useComma = el.getAttribute('data-comma') === '1';
-            const delay = Math.min(idx * 55, 240);
-            const fmt = (val) => {
-              let txt = val.toFixed(decimals);
-              if (useComma) {
-                const parts = txt.split('.');
-                parts[0] = parts[0].replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');
-                txt = parts.join('.');
-              }
-              return tpl.replace('__NUM__', txt);
-            };
-            const startAt = performance.now() + delay;
-            const step = (now) => {
-              if (now < startAt) { requestAnimationFrame(step); return; }
-              const t = Math.min(1, (now - startAt) / duration);
-              const eased = 1 - Math.pow(1 - t, 3);
-              el.textContent = fmt(target * eased);
-              if (t < 1) {
-                requestAnimationFrame(step);
-              } else {
-                el.textContent = fmt(target);
-              }
-            };
-            requestAnimationFrame(step);
-          });
-        })();
-        </script>
-        """,
-        unsafe_allow_javascript=True,
-    )
+    """No-op kept for API compatibility (avoids 680ms rerun stutter on every switch)."""
+    return None
 
 
 def render_top_bar(
@@ -1633,11 +1998,11 @@ def render_attainment_table(rows: Sequence[dict[str, Any]], *, language: str = "
               </div>
             </div>
           </td>
-          <td style="padding:0.5rem 0.4rem;color:#64748B;font-variant-numeric:tabular-nums;">{col2}</td>
-          <td style="padding:0.5rem 0.4rem;font-weight:700;color:#14151A;font-variant-numeric:tabular-nums;">{col3}</td>
+          <td style="padding:0.5rem 0.4rem;color:var(--sv-muted);font-variant-numeric:tabular-nums;">{col2}</td>
+          <td style="padding:0.5rem 0.4rem;font-weight:700;color:var(--sv-ink);font-variant-numeric:tabular-nums;">{col3}</td>
           <td style="padding:0.5rem 0.4rem;text-align:right;">
-            <div style="display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:conic-gradient({stroke} {pct:.1f}%, #ECEEF3 0);padding:3.5px;box-sizing:border-box;">
-              <div style="width:100%;height:100%;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;font-size:0.62rem;font-weight:750;color:#14151A;font-variant-numeric:tabular-nums;">{pct:.0f}%</div>
+            <div style="display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:conic-gradient({stroke} {pct:.1f}%, var(--sv-border) 0);padding:3.5px;box-sizing:border-box;">
+              <div style="width:100%;height:100%;border-radius:50%;background:var(--sv-surface);display:grid;place-items:center;font-size:0.62rem;font-weight:750;color:var(--sv-ink);font-variant-numeric:tabular-nums;">{pct:.0f}%</div>
             </div>
           </td>
         </tr>
@@ -1646,7 +2011,7 @@ def render_attainment_table(rows: Sequence[dict[str, Any]], *, language: str = "
     <div style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:0.83rem;">
         <thead>
-          <tr style="border-bottom:1px solid #E8EAF0;color:#64748B;font-size:0.74rem;text-align:left;">
+          <tr style="border-bottom:1px solid var(--sv-border);color:var(--sv-muted);font-size:0.74rem;text-align:left;">
             <th style="padding:0.55rem 0.4rem;font-weight:650;">{col_ticker}</th>
             <th style="padding:0.55rem 0.4rem;font-weight:650;">{col_span}</th>
             <th style="padding:0.55rem 0.4rem;font-weight:650;">{col_obs}</th>

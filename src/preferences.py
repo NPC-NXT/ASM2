@@ -20,6 +20,7 @@ SUPPORTED_COUNTRIES = ("VN", "US", "SG", "OTHER")
 SUPPORTED_CURRENCIES = ("VND", "USD")
 SUPPORTED_DATE_FORMATS = ("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD")
 SUPPORTED_TIMEZONES = ("Asia/Ho_Chi_Minh", "America/New_York", "Asia/Singapore", "UTC")
+SUPPORTED_THEMES = ("light", "dark")
 
 DEFAULT_PREFERENCES: dict[str, str] = {
     "language": "vi",
@@ -27,6 +28,7 @@ DEFAULT_PREFERENCES: dict[str, str] = {
     "currency": "VND",
     "date_format": "DD/MM/YYYY",
     "timezone": "Asia/Ho_Chi_Minh",
+    "theme": "light",
 }
 
 
@@ -48,6 +50,9 @@ def sanitize_preferences(raw: Mapping[str, Any] | None) -> dict[str, str]:
         tz = str(raw.get("timezone") or "").strip()
         if tz in SUPPORTED_TIMEZONES:
             merged["timezone"] = tz
+        theme = str(raw.get("theme") or "").strip().lower()
+        if theme in SUPPORTED_THEMES:
+            merged["theme"] = theme
     return merged
 
 
@@ -89,10 +94,19 @@ class PreferencesService:
                     currency TEXT NOT NULL DEFAULT 'VND',
                     date_format TEXT NOT NULL DEFAULT 'DD/MM/YYYY',
                     timezone TEXT NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+                    theme TEXT NOT NULL DEFAULT 'light',
                     updated_at_utc TEXT NOT NULL
                 )
                 """
             )
+            cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(user_preferences)").fetchall()
+            }
+            if "theme" not in cols:
+                conn.execute(
+                    "ALTER TABLE user_preferences ADD COLUMN theme TEXT NOT NULL DEFAULT 'light'"
+                )
 
     @staticmethod
     def user_key(auth_user: Mapping[str, Any] | None) -> str:
@@ -104,7 +118,7 @@ class PreferencesService:
         key = str(user_key or "guest_local").strip()
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT language, country, currency, date_format, timezone FROM user_preferences WHERE user_key = ?",
+                "SELECT language, country, currency, date_format, timezone, theme FROM user_preferences WHERE user_key = ?",
                 (key,),
             ).fetchone()
         if row is not None:
@@ -125,14 +139,15 @@ class PreferencesService:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO user_preferences (user_key, language, country, currency, date_format, timezone, updated_at_utc)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO user_preferences (user_key, language, country, currency, date_format, timezone, theme, updated_at_utc)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(user_key) DO UPDATE SET
                     language = excluded.language,
                     country = excluded.country,
                     currency = excluded.currency,
                     date_format = excluded.date_format,
                     timezone = excluded.timezone,
+                    theme = excluded.theme,
                     updated_at_utc = excluded.updated_at_utc
                 """,
                 (
@@ -142,6 +157,7 @@ class PreferencesService:
                     clean["currency"],
                     clean["date_format"],
                     clean["timezone"],
+                    clean["theme"],
                     now_iso,
                 ),
             )

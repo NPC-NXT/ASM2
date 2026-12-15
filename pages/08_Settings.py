@@ -16,6 +16,7 @@ from src.preferences import (
     SUPPORTED_CURRENCIES,
     SUPPORTED_DATE_FORMATS,
     SUPPORTED_LANGUAGES,
+    SUPPORTED_THEMES,
     SUPPORTED_TIMEZONES,
     format_timestamp_display,
 )
@@ -28,7 +29,13 @@ def _safe_secrets():
         return None
 
 
-prefs_svc = PreferencesService()
+@st.cache_resource
+def _get_settings_prefs_svc(_ver: int = 2) -> PreferencesService:
+    _ = _ver
+    return PreferencesService()
+
+
+prefs_svc = _get_settings_prefs_svc(2)
 auth_user = st.session_state.get("auth_user")
 u_key = prefs_svc.user_key(auth_user)
 cfg = prefs_svc.load(u_key)
@@ -115,10 +122,21 @@ with left_col:
                 index=list(SUPPORTED_DATE_FORMATS).index(cfg["date_format"]),
             )
 
-            sel_tz = st.selectbox(
+            r3_c1, r3_c2 = st.columns(2)
+            sel_tz = r3_c1.selectbox(
                 "Múi giờ hiển thị" if lang == "vi" else "Display timezone",
                 list(SUPPORTED_TIMEZONES),
                 index=list(SUPPORTED_TIMEZONES).index(cfg["timezone"]),
+            )
+            sel_theme = r3_c2.selectbox(
+                "Giao diện hiển thị (Sáng / Tối)" if lang == "vi" else "Workspace appearance (Light / Dark)",
+                list(SUPPORTED_THEMES),
+                format_func=lambda x: (
+                    ("Sáng · Nền trắng ban ngày" if x == "light" else "Tối · Nền đen ban đêm")
+                    if lang == "vi"
+                    else ("Light · Bright daytime" if x == "light" else "Dark · Night comfort")
+                ),
+                index=list(SUPPORTED_THEMES).index(cfg.get("theme", "light")),
             )
 
             submitted = st.form_submit_button(
@@ -135,10 +153,12 @@ with left_col:
                         "currency": sel_currency,
                         "date_format": sel_dfmt,
                         "timezone": sel_tz,
+                        "theme": sel_theme,
                     },
                     user_key=u_key,
                 )
                 st.session_state["user_prefs"] = saved
+                st.session_state["workspace_theme"] = saved["theme"]
                 st.session_state["auth_language"] = saved["language"]
                 st.success(t("set.saved_ok", saved["language"]))
                 st.rerun()

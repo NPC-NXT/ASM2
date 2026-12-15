@@ -134,6 +134,26 @@ class SupervisedFeatureTests(unittest.TestCase):
                 self.assertIn("Probability_Up", out.columns)
                 self.assertTrue(out["Probability_Up"].between(0, 1).all())
 
+    def test_fast_mode_and_win_loss_summary_percentages(self):
+        panel = _synthetic_panel(80)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(supervised, "MODEL_DIR", Path(tmp)):
+                res = run_experiments(panel, "classification", tune=False, calibrate=True, fast_mode=True)
+                self.assertIn("win_loss", res)
+                wl = res["win_loss"]
+                self.assertTrue(wl["has_data"])
+                self.assertAlmostEqual(wl["win_rate_pct"] + wl["loss_rate_pct"], 100.0, places=1)
+                self.assertGreaterEqual(len(wl["model_breakdown"]), 4)
+                self.assertIn("training_seconds", res["metadata"])
+
+                reg_res = run_experiments(panel, "regression", tune=False, fast_mode=True)
+                self.assertTrue(reg_res["win_loss"]["has_data"])
+                self.assertAlmostEqual(
+                    reg_res["win_loss"]["win_rate_pct"] + reg_res["win_loss"]["loss_rate_pct"],
+                    100.0,
+                    places=1,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

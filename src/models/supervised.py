@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 import joblib
 import numpy as np
@@ -222,36 +223,68 @@ def _internal_val_split(train: pd.DataFrame, val_fraction: float = 0.15):
     return sub_train, val
 
 
-def _reg_models():
+def _reg_models(fast_mode: bool = False):
+    if fast_mode:
+        return {
+            "Linear Regression": LinearRegression(),
+            "Ridge Regression": Ridge(alpha=10.0),
+            "KNN Regressor": KNeighborsRegressor(n_neighbors=11, weights="distance", n_jobs=-1),
+            "Decision Tree": DecisionTreeRegressor(max_depth=5, min_samples_leaf=12, random_state=42),
+            "Random Forest": RandomForestRegressor(
+                n_estimators=45, max_depth=7, min_samples_leaf=12,
+                max_features="sqrt", n_jobs=-1, random_state=42,
+            ),
+            "HistGradientBoosting": HistGradientBoostingRegressor(
+                max_depth=4, learning_rate=0.07, max_iter=60,
+                min_samples_leaf=20, l2_regularization=1.0, random_state=42,
+            ),
+        }
     return {
         "Linear Regression": LinearRegression(),
         "Ridge Regression": Ridge(alpha=10.0),
         "KNN Regressor": KNeighborsRegressor(n_neighbors=11, weights="distance", n_jobs=-1),
         "Decision Tree": DecisionTreeRegressor(max_depth=5, min_samples_leaf=12, random_state=42),
         "Random Forest": RandomForestRegressor(
-            n_estimators=160, max_depth=8, min_samples_leaf=10,
-            max_features=0.8, n_jobs=-1, random_state=42,
+            n_estimators=100, max_depth=8, min_samples_leaf=10,
+            max_features="sqrt", n_jobs=-1, random_state=42,
         ),
         "HistGradientBoosting": HistGradientBoostingRegressor(
-            max_depth=5, learning_rate=0.05, max_iter=150,
+            max_depth=5, learning_rate=0.05, max_iter=100,
             min_samples_leaf=20, l2_regularization=1.0, random_state=42,
         ),
     }
 
 
-def _clf_models():
+def _clf_models(fast_mode: bool = False):
+    if fast_mode:
+        return {
+            "Logistic Regression": LogisticRegression(max_iter=500, class_weight="balanced"),
+            "KNN Classifier": KNeighborsClassifier(n_neighbors=11, weights="distance", n_jobs=-1),
+            "Decision Tree": DecisionTreeClassifier(
+                max_depth=5, min_samples_leaf=12, class_weight="balanced", random_state=42
+            ),
+            "Random Forest": RandomForestClassifier(
+                n_estimators=55, max_depth=8, min_samples_leaf=10,
+                max_features="sqrt", class_weight="balanced_subsample", n_jobs=-1, random_state=42,
+            ),
+            "HistGradientBoosting": HistGradientBoostingClassifier(
+                max_depth=4, learning_rate=0.07, max_iter=60,
+                min_samples_leaf=20, l2_regularization=1.0,
+                class_weight="balanced", random_state=42,
+            ),
+        }
     return {
-        "Logistic Regression": LogisticRegression(max_iter=2000, class_weight="balanced"),
+        "Logistic Regression": LogisticRegression(max_iter=1000, class_weight="balanced"),
         "KNN Classifier": KNeighborsClassifier(n_neighbors=11, weights="distance", n_jobs=-1),
         "Decision Tree": DecisionTreeClassifier(
             max_depth=5, min_samples_leaf=12, class_weight="balanced", random_state=42
         ),
         "Random Forest": RandomForestClassifier(
-            n_estimators=240, max_depth=10, min_samples_leaf=8,
-            class_weight="balanced_subsample", n_jobs=-1, random_state=42,
+            n_estimators=120, max_depth=10, min_samples_leaf=8,
+            max_features="sqrt", class_weight="balanced_subsample", n_jobs=-1, random_state=42,
         ),
         "HistGradientBoosting": HistGradientBoostingClassifier(
-            max_depth=5, learning_rate=0.05, max_iter=150,
+            max_depth=5, learning_rate=0.05, max_iter=100,
             min_samples_leaf=20, l2_regularization=1.0,
             class_weight="balanced", random_state=42,
         ),
@@ -301,10 +334,105 @@ def _build_pipeline(name: str, estimator):
     return Pipeline([("prep", _preprocessor()), ("model", estimator)])
 
 
-def _fit_subset_for_model(name: str, df: pd.DataFrame):
+def _fit_subset_for_model(name: str, df: pd.DataFrame, *, fast_mode: bool = False):
     if name.startswith("KNN"):
-        return df.sort_values(["Date", "Ticker"]).tail(min(3500, len(df)))
+        cap = 1800 if fast_mode else 3500
+        return df.sort_values(["Date", "Ticker"]).tail(min(cap, len(df)))
     return df
+
+
+def summarize_win_loss_metrics(
+    predictions: pd.DataFrame,
+    *,
+    best_name: str,
+    task: str,
+) -> dict[str, Any]:
+    """Compute transparent out-of-sample Win/Loss % & directional return breakdown."""
+    if predictions is None or predictions.empty:
+        return {"has_data": False, "model_breakdown": []}
+
+    model_breakdown: list[dict[str, Any]] = []
+    best_summary: dict[str, Any] = {"has_data": False}
+
+    for model_name, grp in predictions.groupby("Model", sort=False):
+        if task == "regression":
+            if "Actual_Return" in grp.columns:
+                actual_ret = pd.to_numeric(grp["Actual_Return"], errors="coerce")
+            elif {"Prediction", "Target_Next_Close"}.issubset(grp.columns) and "Predicted_Return" in grp.columns:
+                actual_ret = pd.to_numeric(grp["Target_Next_Close"], errors="coerce") * 0.0
+            else:
+                actual_ret = pd.Series(np.nan, index=grp.index)
+            pred_ret = pd.to_numeric(grp.get("Predicted_Return"), errors="coerce")
+            valid_mask = actual_ret.notna() & pred_ret.notna()
+            sub = grp.loc[valid_mask]
+            if sub.empty:
+                continue
+            a_r = actual_ret.loc[valid_mask].to_numpy(dtype=float)
+            p_r = pred_ret.loc[valid_mask].to_numpy(dtype=float)
+            actual_dir = (a_r > 0).astype(int)
+            pred_dir = (p_r > 0).astype(int)
+        else:
+            if not {"Target_Direction", "Prediction"}.issubset(grp.columns):
+                continue
+            actual_dir = pd.to_numeric(grp["Target_Direction"], errors="coerce").fillna(0).astype(int).to_numpy()
+            pred_dir = pd.to_numeric(grp["Prediction"], errors="coerce").fillna(0).astype(int).to_numpy()
+            a_r = (
+                pd.to_numeric(grp["Actual_Return"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+                if "Actual_Return" in grp.columns
+                else np.where(actual_dir == 1, 0.01, -0.01)
+            )
+
+        total = int(len(actual_dir))
+        if total == 0:
+            continue
+        win_mask = actual_dir == pred_dir
+        win_count = int(win_mask.sum())
+        loss_count = total - win_count
+        win_rate = float(win_count / total * 100.0)
+        loss_rate = float(100.0 - win_rate)
+
+        buy_mask = pred_dir == 1
+        buy_signals = int(buy_mask.sum())
+        buy_win = int((buy_mask & (actual_dir == 1)).sum())
+        buy_loss = buy_signals - buy_win
+        buy_win_rate = float(buy_win / buy_signals * 100.0) if buy_signals > 0 else 0.0
+        buy_loss_rate = float(100.0 - buy_win_rate) if buy_signals > 0 else 0.0
+
+        # Long-only directional edge: realized return when model predicts UP vs DOWN
+        signed_ret = np.where(pred_dir == 1, a_r, -a_r) * 100.0
+        avg_win_ret = float(np.abs(signed_ret[win_mask]).mean()) if win_count > 0 else 0.0
+        avg_loss_ret = float(np.abs(signed_ret[~win_mask]).mean()) if loss_count > 0 else 0.0
+        expectancy = float(signed_ret.mean()) if total > 0 else 0.0
+        gross_gain = float(signed_ret[signed_ret > 0].sum())
+        gross_loss = float(-signed_ret[signed_ret < 0].sum())
+        profit_factor = float(gross_gain / gross_loss) if gross_loss > 1e-9 else np.nan
+
+        row_info = {
+            "has_data": True,
+            "model": str(model_name),
+            "total_cases": total,
+            "win_count": win_count,
+            "loss_count": loss_count,
+            "win_rate_pct": round(win_rate, 2),
+            "loss_rate_pct": round(loss_rate, 2),
+            "buy_signals": buy_signals,
+            "buy_win_count": buy_win,
+            "buy_loss_count": buy_loss,
+            "buy_win_rate_pct": round(buy_win_rate, 2),
+            "buy_loss_rate_pct": round(buy_loss_rate, 2),
+            "avg_win_return_pct": round(avg_win_ret, 3),
+            "avg_loss_return_pct": round(avg_loss_ret, 3),
+            "expectancy_pct": round(expectancy, 3),
+            "profit_factor": round(profit_factor, 2) if np.isfinite(profit_factor) else None,
+        }
+        model_breakdown.append(row_info)
+        if str(model_name) == str(best_name):
+            best_summary = dict(row_info)
+
+    if not best_summary.get("has_data") and model_breakdown:
+        best_summary = dict(model_breakdown[0])
+    best_summary["model_breakdown"] = model_breakdown
+    return best_summary
 
 
 def run_experiments(
@@ -314,19 +442,23 @@ def run_experiments(
     calibrate: bool = False,
     log_to_db: bool = True,
     db_path: str | Path | None = None,
+    fast_mode: bool = False,
 ):
     if task not in {"regression", "classification"}:
         raise ValueError("task phải là regression hoặc classification")
+    t_start = time.perf_counter()
     logger.info(
-        "Starting supervised experiment: task=%s, tune=%s, calibrate=%s, raw_rows=%d",
-        task, tune, calibrate, len(raw),
+        "Starting supervised experiment: task=%s, tune=%s, calibrate=%s, fast_mode=%s, raw_rows=%d",
+        task, tune, calibrate, fast_mode, len(raw),
     )
     frame = make_supervised_frame(raw)
+    if fast_mode and len(frame) > 18000:
+        frame = frame.sort_values(["Target_Next_Date", "Ticker"]).tail(18000).reset_index(drop=True)
     train, test, cutoff = _time_split(frame)
     sub_train, val = _internal_val_split(train)
     use_val_selection = sub_train is not None and val is not None
     ycol = "Target_Next_Return" if task == "regression" else "Target_Direction"
-    models = _reg_models() if task == "regression" else _clf_models()
+    models = _reg_models(fast_mode=fast_mode) if task == "regression" else _clf_models(fast_mode=fast_mode)
     rows, fitted, prediction_frames = [], {}, []
 
     # Baselines are explicit and always reported.
@@ -344,6 +476,7 @@ def run_experiments(
         })
         base_pred = test[["Date", "Target_Next_Date", "Ticker", "Target_Next_Close"]].copy()
         base_pred["Model"] = "Naive Persistence (Close[t+1]=Close[t])"
+        base_pred["Actual_Return"] = test["Target_Next_Return"].to_numpy()
         base_pred["Predicted_Return"] = 0.0
         base_pred["Prediction"] = test["Close"].to_numpy()
         prediction_frames.append(base_pred)
@@ -366,6 +499,7 @@ def run_experiments(
             })
             pred_frame = test[["Date", "Target_Next_Date", "Ticker", "Target_Direction"]].copy()
             pred_frame["Model"] = name
+            pred_frame["Actual_Return"] = test["Target_Next_Return"].to_numpy()
             pred_frame["Prediction"] = pred
             pred_frame["Probability_Up"] = np.nan
             prediction_frames.append(pred_frame)
@@ -377,7 +511,7 @@ def run_experiments(
         platt_cal: LogisticRegression | None = None
         if use_val_selection:
             val_pipe = _build_pipeline(name, clone(estimator))
-            sub_fit = _fit_subset_for_model(name, sub_train)
+            sub_fit = _fit_subset_for_model(name, sub_train, fast_mode=fast_mode)
             val_pipe.fit(sub_fit[cols], sub_fit[ycol])
             val_pred = val_pipe.predict(val[cols])
             if task == "regression":
@@ -389,7 +523,7 @@ def run_experiments(
                     platt_cal = _fit_platt_calibrator(val_probs, val[ycol])
 
         pipe = _build_pipeline(name, clone(estimator))
-        fit_df = _fit_subset_for_model(name, train)
+        fit_df = _fit_subset_for_model(name, train, fast_mode=fast_mode)
         X_train, y_train = fit_df[cols], fit_df[ycol]
         X_test, y_test = test[cols], test[ycol]
         pipe.fit(X_train, y_train)
@@ -413,6 +547,7 @@ def run_experiments(
             }
             pred_frame = test[["Date", "Target_Next_Date", "Ticker", "Target_Next_Close"]].copy()
             pred_frame["Model"] = name
+            pred_frame["Actual_Return"] = test["Target_Next_Return"].to_numpy()
             pred_frame["Predicted_Return"] = test_pred
             pred_frame["Prediction"] = test["Close"].to_numpy() * (1 + test_pred)
         else:
@@ -434,6 +569,7 @@ def run_experiments(
             }
             pred_frame = test[["Date", "Target_Next_Date", "Ticker", "Target_Direction"]].copy()
             pred_frame["Model"] = name
+            pred_frame["Actual_Return"] = test["Target_Next_Return"].to_numpy()
             pred_frame["Prediction"] = test_pred
             pred_frame["Probability_Up"] = probabilities
         rows.append(row)
@@ -442,13 +578,13 @@ def run_experiments(
     metrics = pd.DataFrame(rows)
     tuning = None
     if tune:
-        rf = _reg_models()["Random Forest"] if task == "regression" else _clf_models()["Random Forest"]
+        rf = _reg_models(fast_mode=fast_mode)["Random Forest"] if task == "regression" else _clf_models(fast_mode=fast_mode)["Random Forest"]
         pipe = Pipeline([("prep", _preprocessor()), ("model", rf)])
         grid = {
-            "model__n_estimators": [60, 120],
-            "model__max_depth": [5, 8],
-            "model__min_samples_leaf": [8, 16],
-            "model__max_features": [0.8],
+            "model__n_estimators": [40, 70] if fast_mode else [60, 120],
+            "model__max_depth": [5, 7] if fast_mode else [5, 8],
+            "model__min_samples_leaf": [10] if fast_mode else [8, 16],
+            "model__max_features": ["sqrt"],
         }
         scoring = "neg_root_mean_squared_error" if task == "regression" else "f1"
         search = GridSearchCV(
@@ -489,6 +625,7 @@ def run_experiments(
             }
             pred_frame = test[["Date", "Target_Next_Date", "Ticker", "Target_Next_Close"]].copy()
             pred_frame["Model"] = "Random Forest (tuned)"
+            pred_frame["Actual_Return"] = test["Target_Next_Return"].to_numpy()
             pred_frame["Predicted_Return"] = pred
             pred_frame["Prediction"] = test["Close"].to_numpy() * (1 + pred)
         else:
@@ -512,6 +649,7 @@ def run_experiments(
             }
             pred_frame = test[["Date", "Target_Next_Date", "Ticker", "Target_Direction"]].copy()
             pred_frame["Model"] = "Random Forest (tuned)"
+            pred_frame["Actual_Return"] = test["Target_Next_Return"].to_numpy()
             pred_frame["Prediction"] = pred
             pred_frame["Probability_Up"] = prob
         metrics = pd.concat([metrics, pd.DataFrame([row])], ignore_index=True)
@@ -545,16 +683,21 @@ def run_experiments(
     predictions.to_csv(MODEL_DIR / f"{task}_predictions.csv", index=False, encoding="utf-8-sig")
     if importance is not None:
         importance.to_csv(MODEL_DIR / f"{task}_feature_importance.csv", index=False, encoding="utf-8-sig")
+    win_loss = summarize_win_loss_metrics(predictions, best_name=best_name, task=task)
+    elapsed_sec = round(time.perf_counter() - t_start, 2)
     metadata = {
         "task": task, "best_model": best_name,
         "selection_metric": rank_col,
         "calibrated": bool(calibrate and task == "classification"),
+        "fast_mode": bool(fast_mode),
+        "training_seconds": elapsed_sec,
+        "win_loss_summary": win_loss,
         "train_rows": len(train), "test_rows": len(test),
         "test_start": str(cutoff.date()),
         "test_start_target_date": str(cutoff.date()),
         "features": FEATURES, "target": ycol, "tuning": tuning,
         "split_method": "chronological by Target_Next_Date; internal validation selects best_model",
-        "knn_training_sample_max": 3500,
+        "knn_training_sample_max": 1800 if fast_mode else 3500,
         "source_note": "Packaged history is identified as CafeF, not Vietstock. Verify price basis and corporate actions.",
     }
     (MODEL_DIR / f"{task}_metadata.json").write_text(
@@ -591,6 +734,7 @@ def run_experiments(
         "metrics": metrics, "models": fitted, "best_name": best_name,
         "best_model": best, "predictions": predictions,
         "importance": importance, "metadata": metadata, "tuning": tuning,
+        "win_loss": win_loss,
     }
 
 

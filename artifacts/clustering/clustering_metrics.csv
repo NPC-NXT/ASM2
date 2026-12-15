@@ -1,0 +1,125 @@
+﻿Feature_Set,Algorithm,Scaler,Parameters,N_Samples,N_Clusters,Noise_Count,Noise_Fraction,Silhouette,Davies_Bouldin,Calinski_Harabasz,Metric_Sample_Count,Status
+Giá (cốt lõi),KMeans,StandardScaler,"{""n_clusters"": 2, ""n_init"": 20, ""random_state"": 42}",43,2,0,0.0,0.4090977536175823,0.8640040627019958,46.26927272766772,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 2}",43,2,0,0.0,0.3901152564367685,0.9119840285334299,40.80761244270305,43,Đánh giá được
+Giá (cốt lõi),KMeans,StandardScaler,"{""n_clusters"": 3, ""n_init"": 20, ""random_state"": 42}",43,3,0,0.0,0.33394032662800077,0.9354773278487394,40.700306588432525,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 3}",43,3,0,0.0,0.2878125323122757,1.013829015356098,32.177348172414355,43,Đánh giá được
+Giá (cốt lõi),KMeans,StandardScaler,"{""n_clusters"": 4, ""n_init"": 20, ""random_state"": 42}",43,4,0,0.0,0.3206901822135978,0.9467964859201381,39.401491896945245,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 4}",43,4,0,0.0,0.3168391691131543,0.8806557293868402,35.120207519634675,43,Đánh giá được
+Giá (cốt lõi),KMeans,StandardScaler,"{""n_clusters"": 5, ""n_init"": 20, ""random_state"": 42}",43,5,0,0.0,0.31636820357809414,0.9405365558793062,38.025485483276036,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 5}",43,5,0,0.0,0.3288333859175943,0.875090838099754,36.92669840505792,43,Đánh giá được
+Giá (cốt lõi),KMeans,StandardScaler,"{""n_clusters"": 6, ""n_init"": 20, ""random_state"": 42}",43,6,0,0.0,0.3311327485771821,0.8637608044898714,35.77699018144492,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 6}",43,6,0,0.0,0.3080479511981871,0.8703313450617283,34.41195510267183,43,Đánh giá được
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 3}",43,7,13,0.3023255813953488,0.3951197150827769,0.7360767359157908,26.95228458286325,30,Đánh giá được
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 4}",43,3,27,0.627906976744186,0.503861728827647,0.6468429335745259,37.62784770252073,16,Đánh giá được
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 5}",43,2,33,0.7674418604651163,0.5829212529461659,0.5479615148511985,24.952284028064213,10,Đánh giá được
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,8,0.18604651162790697,,,,35,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,9,0.20930232558139536,,,,34,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,12,0.27906976744186046,,,,31,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,4,0.09302325581395349,,,,39,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,1,0.023255813953488372,,,,42,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,2,0.046511627906976744,,,,41,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,StandardScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),KMeans,RobustScaler,"{""n_clusters"": 2, ""n_init"": 20, ""random_state"": 42}",43,2,0,0.0,0.4044378288080093,0.8743832769253216,45.19730987712626,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 2}",43,2,0,0.0,0.3971328214383659,0.8906524621719869,42.94161262899193,43,Đánh giá được
+Giá (cốt lõi),KMeans,RobustScaler,"{""n_clusters"": 3, ""n_init"": 20, ""random_state"": 42}",43,3,0,0.0,0.3319682619473999,0.9461704944092969,39.68724167551333,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 3}",43,3,0,0.0,0.2905995334892825,1.027580044633652,33.91196002482581,43,Đánh giá được
+Giá (cốt lõi),KMeans,RobustScaler,"{""n_clusters"": 4, ""n_init"": 20, ""random_state"": 42}",43,4,0,0.0,0.3121703345260169,0.9746280761888341,38.232625417358435,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 4}",43,4,0,0.0,0.31865483451583065,0.8761174044349146,35.65694149396941,43,Đánh giá được
+Giá (cốt lõi),KMeans,RobustScaler,"{""n_clusters"": 5, ""n_init"": 20, ""random_state"": 42}",43,5,0,0.0,0.3219284793504797,0.9373601369413951,37.388362741754754,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 5}",43,5,0,0.0,0.3243204743135122,0.8930029041897365,35.26373953908501,43,Đánh giá được
+Giá (cốt lõi),KMeans,RobustScaler,"{""n_clusters"": 6, ""n_init"": 20, ""random_state"": 42}",43,6,0,0.0,0.28867922313899025,0.9759146114954641,35.44880279005832,43,Đánh giá được
+Giá (cốt lõi),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 6}",43,6,0,0.0,0.32024228797512,0.8785925494508294,35.43499606051063,43,Đánh giá được
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,6,19,0.4418604651162791,0.43903618520867954,0.7075575288077064,32.422689265607296,24,Đánh giá được
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,3,31,0.7209302325581395,0.5614675160639413,0.5336943986459376,38.9104694752249,12,Đánh giá được
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 3}",43,2,10,0.23255813953488372,-0.016101104305648914,1.6159094694884715,1.3496114016983038,33,Đánh giá được
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,14,0.32558139534883723,,,,29,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,17,0.3953488372093023,,,,26,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá (cốt lõi),DBSCAN,RobustScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,0,0.0,,,,43,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,"{""n_clusters"": 2, ""n_init"": 20, ""random_state"": 42}",43,2,0,0.0,0.3688173168293738,0.9845483960820692,32.11851611135472,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 2}",43,2,0,0.0,0.3697747314175161,1.0149946828827299,31.265238547430002,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,"{""n_clusters"": 3, ""n_init"": 20, ""random_state"": 42}",43,3,0,0.0,0.38066100898732047,0.7029563637282541,26.25074943311582,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 3}",43,3,0,0.0,0.3778199677857058,0.7196141808578163,25.32718178549692,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,"{""n_clusters"": 4, ""n_init"": 20, ""random_state"": 42}",43,4,0,0.0,0.31169856142559105,0.9611363039435135,28.215267610472758,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 4}",43,4,0,0.0,0.2590564516162463,0.8560179179497551,24.130873504527916,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,"{""n_clusters"": 5, ""n_init"": 20, ""random_state"": 42}",43,5,0,0.0,0.28133947676194543,0.8851677037326013,28.59609317400749,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 5}",43,5,0,0.0,0.27566692304963825,0.9556974638031136,27.076006008887184,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,"{""n_clusters"": 6, ""n_init"": 20, ""random_state"": 42}",43,6,0,0.0,0.2861452349427058,0.7673999580633234,27.23775912184886,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,StandardScaler,"{""linkage"": ""ward"", ""n_clusters"": 6}",43,6,0,0.0,0.28114598934646595,0.9634153904653394,26.753637203766743,43,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 3}",43,4,29,0.6744186046511628,0.5652658528414461,0.5804916419975847,44.14291192633096,14,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,39,0.9069767441860465,,,,4,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 5}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,3,14,0.32558139534883723,0.25157020503222755,0.9734858863161584,15.313081377162527,29,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,4,15,0.3488372093023256,0.2584114664536629,1.0558134059204742,15.69739286750713,28,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,4,21,0.4883720930232558,0.3255696583993535,1.040718466965564,17.738396371748966,22,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,5,0.11627906976744186,,,,38,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,7,0.16279069767441862,,,,36,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,8,0.18604651162790697,,,,35,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,5,0.11627906976744186,,,,38,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,5,0.11627906976744186,,,,38,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,2,0.046511627906976744,,,,41,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,1,0.023255813953488372,,,,42,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,1,0.023255813953488372,,,,42,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,StandardScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,1,0.023255813953488372,,,,42,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,"{""n_clusters"": 2, ""n_init"": 20, ""random_state"": 42}",43,2,0,0.0,0.3720173969945676,1.1273161484153054,23.84859027408579,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 2}",43,2,0,0.0,0.37368603752629953,1.1576908136735207,22.941929991371552,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,"{""n_clusters"": 3, ""n_init"": 20, ""random_state"": 42}",43,3,0,0.0,0.36362592244868347,0.8873751945412228,32.492025314696804,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 3}",43,3,0,0.0,0.3652225857789521,0.78498528039312,26.449827103362356,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,"{""n_clusters"": 4, ""n_init"": 20, ""random_state"": 42}",43,4,0,0.0,0.3208501303688811,0.9225752000118631,29.702221515808333,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 4}",43,4,0,0.0,0.2428201431394389,0.9217068599402234,26.009586713061584,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,"{""n_clusters"": 5, ""n_init"": 20, ""random_state"": 42}",43,5,0,0.0,0.3253640882835429,0.7860010477386955,29.656605392195328,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 5}",43,5,0,0.0,0.2804083936852604,0.8762094029826963,28.136879881244617,43,Đánh giá được
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,"{""n_clusters"": 6, ""n_init"": 20, ""random_state"": 42}",43,6,0,0.0,0.26667308228271214,0.8893300513937601,30.869361266390985,43,Đánh giá được
+Giá + CV Volume (độ nhạy),Agglomerative,RobustScaler,"{""linkage"": ""ward"", ""n_clusters"": 6}",43,6,0,0.0,0.27377586579550134,0.8279697283246659,30.293626424924277,43,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,40,0.9302325581395349,,,,3,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 0.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,0,43,1.0,,,,0,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 3}",43,5,23,0.5348837209302325,0.37172550615066635,0.7706909201873037,17.865340269678928,20,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 4}",43,2,33,0.7674418604651163,0.4647511425069231,0.6703079704888183,14.853314207685873,10,Đánh giá được
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 0.75, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,38,0.8837209302325582,,,,5,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,5,0.11627906976744186,,,,38,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,6,0.13953488372093023,,,,37,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,8,0.18604651162790697,,,,35,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,4,0.09302325581395349,,,,39,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,5,0.11627906976744186,,,,38,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.25, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,6,0.13953488372093023,,,,37,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,4,0.09302325581395349,,,,39,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,4,0.09302325581395349,,,,39,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 1.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,4,0.09302325581395349,,,,39,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,2,0.046511627906976744,,,,41,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,2,0.046511627906976744,,,,41,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 2.0, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,3,0.06976744186046512,,,,40,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 3}",43,1,1,0.023255813953488372,,,,42,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 4}",43,1,1,0.023255813953488372,,,,42,Không đủ cụm/mẫu để tính metric
+Giá + CV Volume (độ nhạy),DBSCAN,RobustScaler,"{""eps"": 2.5, ""metric"": ""euclidean"", ""min_samples"": 5}",43,1,1,0.023255813953488372,,,,42,Không đủ cụm/mẫu để tính metric

@@ -14,22 +14,22 @@ venv/
 !.env.example
 .streamlit/secrets.toml
 
-# Research datasets and data-derived artifacts stay local until source terms permit sharing.
+# Personal raw uploads, staging tests, and local runtime DBs stay ignored.
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+!data/processed/stock_data_processed.csv
 data/staging/
-data/analysis/
 data/paper_trading/
 data/*.db
 data/*.db-wal
 data/*.db-shm
 data/user_settings.json
 logs/
-artifacts/clustering/
 reports/eda/
 reports/*.png
+!reports/BI_DO_SILHOUETTE_CAU_HINH.png
 reports/*.pdf
 reports/*.xlsx
 

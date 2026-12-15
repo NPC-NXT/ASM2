@@ -191,7 +191,7 @@ try:
                 ],
                 height=255,
                 show_legend=False,
-                value_formatter=",.2f",
+                value_formatter="%,.2f",
                 alt=tr("Diễn biến trung vị giá đóng cửa theo ngày trong khoảng thời gian đã chọn", "Daily median closing price over selected window", _lang),
                 key="overview_median_close_chart",
             )

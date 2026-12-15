@@ -1,8 +1,8 @@
 """Apache ECharts 6.1 chart builders for HOSE Analytics (Streamlit 1.68 native).
 
 All charts render on Canvas with crisp, confined HTML tooltips styled in the
-Verity V14 Sunset-Coral & Obsidian aesthetic — completely immune to Plotly.js
-SVG hovertext drift bugs and significantly faster on reruns.
+Verity V14 Sunset-Coral & Obsidian aesthetic — adapting seamlessly to Light &
+Dark workspace modes and completely immune to Plotly.js SVG hover drift bugs.
 """
 from __future__ import annotations
 
@@ -26,29 +26,86 @@ AXIS_LINE = "#E8EAF0"
 
 DEFAULT_PALETTE = [CORAL, EMERALD, INDIGO, AMBER, PINK, CYAN, SLATE, OBSIDIAN]
 
+_DARK_SWAPS = {
+    "#14151A": "#E2E8F0",
+    "#18181B": "#CBD5E1",
+    "#141414": "#E2E8F0",
+    "#0F172A": "#E2E8F0",
+}
+
+
+def _is_dark_theme() -> bool:
+    ws_theme = st.session_state.get("workspace_theme")
+    if isinstance(ws_theme, str) and ws_theme.strip().lower() in {"light", "dark"}:
+        return ws_theme.strip().lower() == "dark"
+    prefs = st.session_state.get("user_prefs")
+    if isinstance(prefs, dict):
+        return str(prefs.get("theme", "light")).strip().lower() == "dark"
+    return False
+
+
+def _theme_tokens() -> dict[str, Any]:
+    if _is_dark_theme():
+        return {
+            "dark": True,
+            "ink": "#F1F5F9",
+            "muted": "#9AA4B8",
+            "legend": "#CBD5E1",
+            "axis_line": "#2A3042",
+            "grid_line": "#1E2332",
+            "tooltip_bg": "rgba(16, 19, 28, 0.96)",
+            "tooltip_text": "#F8FAFC",
+            "point_border": "#0E1118",
+            "highlight_border": "#F8FAFC",
+            "pie_border": "#12151E",
+            "echarts_theme": None,
+        }
+    return {
+        "dark": False,
+        "ink": OBSIDIAN,
+        "muted": SLATE,
+        "legend": "#475569",
+        "axis_line": AXIS_LINE,
+        "grid_line": GRID_LINE,
+        "tooltip_bg": "rgba(255, 255, 255, 0.98)",
+        "tooltip_text": OBSIDIAN,
+        "point_border": "#FFFFFF",
+        "highlight_border": OBSIDIAN,
+        "pie_border": "#FFFFFF",
+        "echarts_theme": "streamlit",
+    }
+
+
+def _adapt_color(color: str) -> str:
+    if not _is_dark_theme():
+        return color
+    return _DARK_SWAPS.get(color.upper(), color)
+
 
 def _tooltip_base(trigger: str = "item", **extra: Any) -> dict[str, Any]:
+    tk = _theme_tokens()
     cfg: dict[str, Any] = {
         "trigger": trigger,
         "confine": True,
-        "backgroundColor": "rgba(255, 255, 255, 0.98)",
+        "backgroundColor": tk["tooltip_bg"],
         "borderColor": CORAL,
         "borderWidth": 1,
         "padding": [10, 14],
         "textStyle": {
-            "color": OBSIDIAN,
+            "color": tk["tooltip_text"],
             "fontFamily": "Inter, -apple-system, sans-serif",
             "fontSize": 12,
         },
         "extraCssText": (
-            "box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.16); "
-            "border-radius: 10px;"
+            "box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.45); border-radius: 10px;"
+            if tk["dark"]
+            else "box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.16); border-radius: 10px;"
         ),
     }
     if trigger == "axis":
         cfg["axisPointer"] = {
             "type": "line",
-            "lineStyle": {"color": "#CBD5E1", "width": 1, "type": "dashed"},
+            "lineStyle": {"color": "#475569" if tk["dark"] else "#CBD5E1", "width": 1, "type": "dashed"},
         }
     cfg.update(extra)
     return cfg
@@ -62,7 +119,22 @@ def _clean_float(val: Any) -> float | None:
 
 
 def _base_text_style() -> dict[str, Any]:
-    return {"fontFamily": "Inter, -apple-system, sans-serif", "color": OBSIDIAN}
+    tk = _theme_tokens()
+    return {"fontFamily": "Inter, -apple-system, sans-serif", "color": tk["ink"]}
+
+
+def _render_chart(option: dict[str, Any], *, height: int, alt: str, key: str | None) -> None:
+    tk = _theme_tokens()
+    if tk["dark"]:
+        option = {"backgroundColor": "transparent", **option}
+    st.echarts_chart(
+        option,
+        width="stretch",
+        height=height,
+        theme=tk["echarts_theme"],
+        alt=alt,
+        key=key,
+    )
 
 
 def render_echarts_line(
@@ -84,6 +156,7 @@ def render_echarts_line(
     key: str | None = None,
 ) -> None:
     """Render single or multi-series line/area chart via native st.echarts_chart."""
+    tk = _theme_tokens()
     src = df.copy().reset_index(drop=True)
     if x_type == "category" and pd.api.types.is_datetime64_any_dtype(src[x_col]):
         src[x_col] = src[x_col].dt.strftime("%d/%m/%Y")
@@ -93,7 +166,7 @@ def render_echarts_line(
     series_list: list[dict[str, Any]] = []
     for idx, spec in enumerate(y_series):
         col = spec["col"]
-        color = spec.get("color", DEFAULT_PALETTE[idx % len(DEFAULT_PALETTE)])
+        color = _adapt_color(spec.get("color", DEFAULT_PALETTE[idx % len(DEFAULT_PALETTE)]))
         dashed = bool(spec.get("dashed", False))
         width = float(spec.get("width", 2.4))
         show_symbol = bool(spec.get("show_symbol", False))
@@ -104,7 +177,7 @@ def render_echarts_line(
             "smooth": bool(spec.get("smooth", False)),
             "showSymbol": show_symbol,
             "symbolSize": int(spec.get("symbol_size", 7 if show_symbol else 5)),
-            "itemStyle": {"color": spec.get("marker_color", color)},
+            "itemStyle": {"color": _adapt_color(spec.get("marker_color", color))},
             "lineStyle": {
                 "color": color,
                 "width": width,
@@ -142,17 +215,17 @@ def render_echarts_line(
             "name": x_title,
             "nameLocation": "middle",
             "nameGap": 26,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11},
-            "axisLine": {"lineStyle": {"color": AXIS_LINE}},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11},
+            "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
             "splitLine": {"show": False},
         },
         "yAxis": {
             "type": "value",
             "name": y_title,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
         },
         "series": series_list,
     }
@@ -165,18 +238,18 @@ def render_echarts_line(
             "text": title,
             "left": 4,
             "top": 4,
-            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": OBSIDIAN},
+            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": tk["ink"]},
         }
     if show_legend:
         option["legend"] = {
             "top": 6,
             "right": 8,
-            "textStyle": {"color": "#475569", "fontSize": 11},
+            "textStyle": {"color": tk["legend"], "fontSize": 11},
         }
     if enable_zoom:
         option["dataZoom"] = [{"type": "inside"}]
 
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_xy_lines(
@@ -195,9 +268,10 @@ def render_echarts_xy_lines(
     key: str | None = None,
 ) -> None:
     """Render numeric X-Y line charts (ROC curve, Reliability Diagram)."""
+    tk = _theme_tokens()
     series_list: list[dict[str, Any]] = []
     for idx, tr_cfg in enumerate(traces):
-        color = tr_cfg.get("color", DEFAULT_PALETTE[idx % len(DEFAULT_PALETTE)])
+        color = _adapt_color(tr_cfg.get("color", DEFAULT_PALETTE[idx % len(DEFAULT_PALETTE)]))
         dashed = bool(tr_cfg.get("dashed", False))
         show_symbol = bool(tr_cfg.get("show_symbol", False))
         pts = [
@@ -212,7 +286,7 @@ def render_echarts_xy_lines(
                 "data": pts,
                 "showSymbol": show_symbol,
                 "symbolSize": int(tr_cfg.get("symbol_size", 8 if show_symbol else 4)),
-                "itemStyle": {"color": tr_cfg.get("marker_color", color)},
+                "itemStyle": {"color": _adapt_color(tr_cfg.get("marker_color", color))},
                 "lineStyle": {
                     "color": color,
                     "width": float(tr_cfg.get("width", 2.2)),
@@ -233,19 +307,19 @@ def render_echarts_xy_lines(
             "name": x_title,
             "nameLocation": "middle",
             "nameGap": 26,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11},
-            "axisLine": {"lineStyle": {"color": AXIS_LINE}},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11},
+            "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
         },
         "yAxis": {
             "type": "value",
             "name": y_title,
             "nameLocation": "middle",
             "nameGap": 42,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
         },
         "series": series_list,
     }
@@ -262,15 +336,15 @@ def render_echarts_xy_lines(
             "text": title,
             "left": 4,
             "top": 4,
-            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": OBSIDIAN},
+            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": tk["ink"]},
         }
     if show_legend:
         option["legend"] = {
             "top": 6,
             "right": 8,
-            "textStyle": {"color": "#475569", "fontSize": 11},
+            "textStyle": {"color": tk["legend"], "fontSize": 11},
         }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_bar(
@@ -290,15 +364,16 @@ def render_echarts_bar(
     key: str | None = None,
 ) -> None:
     """Render vertical or horizontal single-series bar chart with rounded bars & HTML tooltips."""
+    tk = _theme_tokens()
     cats = df[category_col].astype(str).tolist()
     vals = [_clean_float(v) for v in df[value_col].tolist()]
     series_name = value_name or value_col
 
     if isinstance(colors, str):
         bar_data: list[Any] = vals
-        series_item_style: dict[str, Any] = {"color": colors}
+        series_item_style: dict[str, Any] = {"color": _adapt_color(colors)}
     elif colors is not None:
-        pal = list(colors)
+        pal = [_adapt_color(c) for c in colors]
         bar_data = [
             {"value": v, "itemStyle": {"color": pal[i % len(pal)]}}
             for i, v in enumerate(vals)
@@ -314,14 +389,14 @@ def render_echarts_bar(
     cat_axis: dict[str, Any] = {
         "type": "category",
         "data": cats,
-        "axisLine": {"lineStyle": {"color": AXIS_LINE}},
-        "axisLabel": {"color": SLATE, "fontSize": 11},
+        "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
+        "axisLabel": {"color": tk["muted"], "fontSize": 11},
         "splitLine": {"show": False},
     }
     val_axis: dict[str, Any] = {
         "type": "value",
-        "axisLabel": {"color": SLATE, "fontSize": 11},
-        "splitLine": {"lineStyle": {"color": GRID_LINE}},
+        "axisLabel": {"color": tk["muted"], "fontSize": 11},
+        "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
     }
 
     if horizontal:
@@ -329,7 +404,7 @@ def render_echarts_bar(
         val_axis["name"] = x_title
         val_axis["nameLocation"] = "middle"
         val_axis["nameGap"] = 26
-        val_axis["nameTextStyle"] = {"color": SLATE, "fontSize": 11}
+        val_axis["nameTextStyle"] = {"color": tk["muted"], "fontSize": 11}
         x_axis, y_axis = val_axis, cat_axis
     else:
         cat_axis["name"] = x_title
@@ -369,10 +444,10 @@ def render_echarts_bar(
             "text": title,
             "left": 4,
             "top": 4,
-            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": OBSIDIAN},
+            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": tk["ink"]},
         }
 
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_grouped_bar(
@@ -387,6 +462,7 @@ def render_echarts_grouped_bar(
     key: str | None = None,
 ) -> None:
     """Render multi-series grouped bar chart using dataset.source."""
+    tk = _theme_tokens()
     src = df[[category_col, *value_cols]].copy().reset_index(drop=True)
     src[category_col] = src[category_col].astype(str)
     series_list = [
@@ -394,7 +470,7 @@ def render_echarts_grouped_bar(
             "type": "bar",
             "name": col,
             "encode": {"x": category_col, "y": col},
-            "itemStyle": {"color": colors[i % len(colors)]},
+            "itemStyle": {"color": _adapt_color(colors[i % len(colors)])},
             "barMaxWidth": 26,
         }
         for i, col in enumerate(value_cols)
@@ -404,18 +480,18 @@ def render_echarts_grouped_bar(
     option: dict[str, Any] = {
         "textStyle": _base_text_style(),
         "tooltip": tooltip,
-        "legend": {"top": 6, "right": 8, "textStyle": {"color": "#475569", "fontSize": 11}},
+        "legend": {"top": 6, "right": 8, "textStyle": {"color": tk["legend"], "fontSize": 11}},
         "dataset": {"source": src},
         "grid": {"left": 14, "right": 16, "top": 46, "bottom": 16, "containLabel": True},
         "xAxis": {
             "type": "category",
-            "axisLine": {"lineStyle": {"color": AXIS_LINE}},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
+            "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
         },
         "yAxis": {
             "type": "value",
-            "axisLabel": {"color": SLATE, "fontSize": 11},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
         },
         "series": series_list,
     }
@@ -424,9 +500,9 @@ def render_echarts_grouped_bar(
             "text": title,
             "left": 4,
             "top": 4,
-            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": OBSIDIAN},
+            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": tk["ink"]},
         }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_cluster_scatter(
@@ -449,11 +525,8 @@ def render_echarts_cluster_scatter(
     alt: str,
     key: str | None = None,
 ) -> None:
-    """Render interactive 2D cluster scatter via ECharts dataset + filter transforms.
-
-    Supports click-to-toggle legend, mouse-wheel zoom/pan, highlight ring,
-    and rich HTML tooltips without Plotly SVG hover bugs.
-    """
+    """Render interactive 2D cluster scatter via ECharts dataset + filter transforms."""
+    tk = _theme_tokens()
     keep_cols = list(dict.fromkeys([label_col, group_id_col, group_name_col, x_col, y_col, *extra_cols]))
     src = pts_df[keep_cols].copy().reset_index(drop=True)
     src[label_col] = src[label_col].astype(str)
@@ -468,7 +541,7 @@ def render_echarts_cluster_scatter(
         if sub.empty:
             continue
         cname = str(sub[group_name_col].iloc[0])
-        col_hex = "#71717A" if int(cid) == -1 else palette[idx % len(palette)]
+        col_hex = "#94A3B8" if int(cid) == -1 else _adapt_color(palette[idx % len(palette)])
         ds_idx = len(datasets)
         datasets.append(
             {
@@ -487,20 +560,20 @@ def render_echarts_cluster_scatter(
                 "symbolSize": 13,
                 "itemStyle": {
                     "color": col_hex,
-                    "borderColor": "#FFFFFF",
+                    "borderColor": tk["point_border"],
                     "borderWidth": 1.6,
                     "opacity": 0.94,
                 },
                 "emphasis": {
                     "scale": 1.45,
-                    "itemStyle": {"borderColor": OBSIDIAN, "borderWidth": 2.2},
+                    "itemStyle": {"borderColor": tk["highlight_border"], "borderWidth": 2.2},
                 },
                 "label": {
                     "show": show_labels,
                     "position": "top",
                     "distance": 4,
                     "formatter": f"{{@{label_col}}}",
-                    "color": OBSIDIAN,
+                    "color": tk["ink"],
                     "fontSize": 10,
                     "fontFamily": "Inter, sans-serif",
                 },
@@ -523,8 +596,8 @@ def render_echarts_cluster_scatter(
                         "silent": True,
                         "z": 10,
                         "itemStyle": {
-                            "color": "rgba(241, 90, 41, 0.18)",
-                            "borderColor": OBSIDIAN,
+                            "color": "rgba(241, 90, 41, 0.22)",
+                            "borderColor": tk["highlight_border"],
                             "borderWidth": 2.6,
                         },
                         "tooltip": {"show": False},
@@ -537,7 +610,7 @@ def render_echarts_cluster_scatter(
         "legend": {
             "top": 6,
             "left": 8,
-            "textStyle": {"color": "#475569", "fontSize": 11.5},
+            "textStyle": {"color": tk["legend"], "fontSize": 11.5},
             "itemWidth": 11,
             "itemHeight": 11,
         },
@@ -548,10 +621,10 @@ def render_echarts_cluster_scatter(
             "name": x_title,
             "nameLocation": "middle",
             "nameGap": 30,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11.5},
-            "axisLine": {"lineStyle": {"color": AXIS_LINE}},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11.5},
+            "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
             "scale": True,
         },
         "yAxis": {
@@ -559,9 +632,9 @@ def render_echarts_cluster_scatter(
             "name": y_title,
             "nameLocation": "middle",
             "nameGap": 46,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11.5},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11.5},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
             "scale": True,
         },
         "dataZoom": [
@@ -570,7 +643,7 @@ def render_echarts_cluster_scatter(
         ],
         "series": series_list,
     }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_heatmap(
@@ -588,6 +661,7 @@ def render_echarts_heatmap(
     key: str | None = None,
 ) -> None:
     """Render annotated heatmap (Confusion Matrix or Correlation Matrix)."""
+    tk = _theme_tokens()
     arr = matrix.to_numpy() if isinstance(matrix, pd.DataFrame) else np.asarray(matrix)
     cells: list[list[Any]] = []
     flat_vals: list[float] = []
@@ -614,14 +688,14 @@ def render_echarts_heatmap(
         "xAxis": {
             "type": "category",
             "data": [str(x) for x in x_labels],
-            "axisLabel": {"color": SLATE, "fontSize": 11},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
             "splitArea": {"show": True},
         },
         "yAxis": {
             "type": "category",
             "data": [str(y) for y in y_labels],
             "inverse": True,
-            "axisLabel": {"color": SLATE, "fontSize": 11},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
             "splitArea": {"show": True},
         },
         "visualMap": {
@@ -650,9 +724,9 @@ def render_echarts_heatmap(
             "text": title,
             "left": 4,
             "top": 4,
-            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": OBSIDIAN},
+            "textStyle": {"fontSize": 13.5, "fontWeight": 700, "color": tk["ink"]},
         }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_donut(
@@ -665,6 +739,7 @@ def render_echarts_donut(
     key: str | None = None,
 ) -> None:
     """Render portfolio allocation donut chart."""
+    tk = _theme_tokens()
     data = [
         {"name": str(n), "value": round(float(v), 2)}
         for n, v in zip(names, values)
@@ -672,24 +747,24 @@ def render_echarts_donut(
     ]
     option: dict[str, Any] = {
         "textStyle": _base_text_style(),
-        "color": list(colors),
+        "color": [_adapt_color(c) for c in colors],
         "tooltip": _tooltip_base("item", formatter="<b>{b}</b><br/>{c} ({d}%)"),
         "legend": {
             "bottom": 2,
-            "textStyle": {"color": "#475569", "fontSize": 11},
+            "textStyle": {"color": tk["legend"], "fontSize": 11},
         },
         "series": [
             {
                 "type": "pie",
                 "radius": ["52%", "76%"],
                 "center": ["50%", "44%"],
-                "itemStyle": {"borderRadius": 6, "borderColor": "#FFFFFF", "borderWidth": 2},
-                "label": {"show": True, "formatter": "{d}%", "fontSize": 11, "color": OBSIDIAN},
+                "itemStyle": {"borderRadius": 6, "borderColor": tk["pie_border"], "borderWidth": 2},
+                "label": {"show": True, "formatter": "{d}%", "fontSize": 11, "color": tk["ink"]},
                 "data": data,
             }
         ],
     }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_histogram(
@@ -705,6 +780,7 @@ def render_echarts_histogram(
     key: str | None = None,
 ) -> None:
     """Render numeric distribution histogram with optional vertical marker line."""
+    tk = _theme_tokens()
     arr = pd.to_numeric(pd.Series(values), errors="coerce").replace([np.inf, -np.inf], np.nan).dropna().to_numpy()
     if len(arr) == 0:
         return
@@ -715,7 +791,7 @@ def render_echarts_histogram(
         "name": y_title,
         "data": [int(c) for c in counts],
         "barCategoryGap": "6%",
-        "itemStyle": {"color": OBSIDIAN},
+        "itemStyle": {"color": CORAL if tk["dark"] else OBSIDIAN},
     }
     if vline_value is not None and np.isfinite(vline_value):
         mids = [(edges[i] + edges[i + 1]) / 2 for i in range(len(counts))]
@@ -727,7 +803,7 @@ def render_echarts_histogram(
             "label": {
                 "formatter": vline_label or f"{vline_value:.2f}%",
                 "position": "insideEndTop",
-                "color": ROSE,
+                "color": "#F87171" if tk["dark"] else ROSE,
                 "fontWeight": 700,
             },
             "data": [{"xAxis": labels[nearest_idx]}],
@@ -745,20 +821,20 @@ def render_echarts_histogram(
             "name": x_title,
             "nameLocation": "middle",
             "nameGap": 26,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11},
-            "axisLine": {"lineStyle": {"color": AXIS_LINE}},
-            "axisLabel": {"color": SLATE, "fontSize": 10.5},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11},
+            "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 10.5},
         },
         "yAxis": {
             "type": "value",
             "name": y_title,
-            "nameTextStyle": {"color": SLATE, "fontSize": 11},
-            "axisLabel": {"color": SLATE, "fontSize": 11},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "nameTextStyle": {"color": tk["muted"], "fontSize": 11},
+            "axisLabel": {"color": tk["muted"], "fontSize": 11},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
         },
         "series": [series_entry],
     }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_boxplot(
@@ -771,6 +847,7 @@ def render_echarts_boxplot(
     key: str | None = None,
 ) -> None:
     """Render compact 5-number boxplot per category (sends summary stats, not raw rows)."""
+    tk = _theme_tokens()
     cats: list[str] = []
     box_data: list[list[float]] = []
     for cat, grp in df.groupby(category_col, sort=True):
@@ -798,13 +875,13 @@ def render_echarts_boxplot(
         "xAxis": {
             "type": "category",
             "data": cats,
-            "axisLine": {"lineStyle": {"color": AXIS_LINE}},
-            "axisLabel": {"color": SLATE, "fontSize": 10, "rotate": 65, "interval": 0},
+            "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 10, "rotate": 65, "interval": 0},
         },
         "yAxis": {
             "type": "value",
-            "axisLabel": {"color": SLATE, "fontSize": 10.5},
-            "splitLine": {"lineStyle": {"color": GRID_LINE}},
+            "axisLabel": {"color": tk["muted"], "fontSize": 10.5},
+            "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
         },
         "series": [
             {
@@ -812,14 +889,14 @@ def render_echarts_boxplot(
                 "name": value_col,
                 "data": box_data,
                 "itemStyle": {
-                    "color": "rgba(241, 90, 41, 0.22)",
+                    "color": "rgba(241, 90, 41, 0.25)",
                     "borderColor": CORAL,
                     "borderWidth": 1.6,
                 },
             }
         ],
     }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)
 
 
 def render_echarts_candlestick(
@@ -842,6 +919,7 @@ def render_echarts_candlestick(
     key: str | None = None,
 ) -> None:
     """Render synchronized multi-grid Candlestick + Volume (+ optional RSI/MACD) chart."""
+    tk = _theme_tokens()
     x_list = [str(x) for x in x_labels]
     o_vals = (pd.to_numeric(df[open_col], errors="coerce") * price_scale).tolist()
     c_vals = (pd.to_numeric(df[close_col], errors="coerce") * price_scale).tolist()
@@ -865,9 +943,9 @@ def render_echarts_candlestick(
     has_lower = lower_panel is not None
     if has_lower:
         grids = [
-            {"left": 74, "right": 18, "top": 46, "height": "44%"},
-            {"left": 74, "right": 18, "top": "60%", "height": "14%"},
-            {"left": 74, "right": 18, "top": "79%", "height": "15%"},
+            {"left": 76, "right": 18, "top": 48, "height": "45%"},
+            {"left": 76, "right": 18, "top": "60%", "height": "14%"},
+            {"left": 76, "right": 18, "top": "79%", "height": "15%"},
         ]
         x_axes = [
             {
@@ -875,21 +953,21 @@ def render_echarts_candlestick(
                 "gridIndex": 0,
                 "data": x_list,
                 "axisLabel": {"show": False},
-                "axisLine": {"lineStyle": {"color": AXIS_LINE}},
+                "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
             },
             {
                 "type": "category",
                 "gridIndex": 1,
                 "data": x_list,
                 "axisLabel": {"show": False},
-                "axisLine": {"lineStyle": {"color": AXIS_LINE}},
+                "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
             },
             {
                 "type": "category",
                 "gridIndex": 2,
                 "data": x_list,
-                "axisLabel": {"color": SLATE, "fontSize": 10.5},
-                "axisLine": {"lineStyle": {"color": AXIS_LINE}},
+                "axisLabel": {"color": tk["muted"], "fontSize": 10.5},
+                "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
             },
         ]
         y_axes: list[dict[str, Any]] = [
@@ -898,19 +976,19 @@ def render_echarts_candlestick(
                 "gridIndex": 0,
                 "scale": True,
                 "name": price_title,
-                "nameLocation": "end",
-                "nameGap": 12,
-                "nameTextStyle": {"color": SLATE, "fontSize": 10.5, "align": "right"},
-                "axisLabel": {"color": SLATE, "fontSize": 10.5},
-                "splitLine": {"lineStyle": {"color": GRID_LINE}},
+                "nameLocation": "middle",
+                "nameGap": 58,
+                "nameTextStyle": {"color": tk["muted"], "fontSize": 10.5},
+                "axisLabel": {"color": tk["muted"], "fontSize": 10.5},
+                "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
             },
             {
                 "type": "value",
                 "gridIndex": 1,
                 "name": volume_title,
                 "nameLocation": "middle",
-                "nameGap": 46,
-                "nameTextStyle": {"color": SLATE, "fontSize": 10},
+                "nameGap": 58,
+                "nameTextStyle": {"color": tk["muted"], "fontSize": 10},
                 "axisLabel": {"show": False},
                 "splitLine": {"show": False},
             },
@@ -918,9 +996,11 @@ def render_echarts_candlestick(
                 "type": "value",
                 "gridIndex": 2,
                 "name": lower_panel.get("title", ""),
-                "nameTextStyle": {"color": SLATE, "fontSize": 10},
-                "axisLabel": {"color": SLATE, "fontSize": 10},
-                "splitLine": {"lineStyle": {"color": GRID_LINE}},
+                "nameLocation": "middle",
+                "nameGap": 58,
+                "nameTextStyle": {"color": tk["muted"], "fontSize": 10},
+                "axisLabel": {"color": tk["muted"], "fontSize": 10},
+                "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
             },
         ]
         if lower_panel.get("y_min") is not None:
@@ -930,8 +1010,8 @@ def render_echarts_candlestick(
         zoom_axes = [0, 1, 2]
     else:
         grids = [
-            {"left": 74, "right": 18, "top": 46, "height": "57%"},
-            {"left": 74, "right": 18, "top": "74%", "height": "18%"},
+            {"left": 76, "right": 18, "top": 46, "height": "58%"},
+            {"left": 76, "right": 18, "top": "74%", "height": "18%"},
         ]
         x_axes = [
             {
@@ -939,14 +1019,14 @@ def render_echarts_candlestick(
                 "gridIndex": 0,
                 "data": x_list,
                 "axisLabel": {"show": False},
-                "axisLine": {"lineStyle": {"color": AXIS_LINE}},
+                "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
             },
             {
                 "type": "category",
                 "gridIndex": 1,
                 "data": x_list,
-                "axisLabel": {"color": SLATE, "fontSize": 10.5},
-                "axisLine": {"lineStyle": {"color": AXIS_LINE}},
+                "axisLabel": {"color": tk["muted"], "fontSize": 10.5},
+                "axisLine": {"lineStyle": {"color": tk["axis_line"]}},
             },
         ]
         y_axes = [
@@ -955,19 +1035,19 @@ def render_echarts_candlestick(
                 "gridIndex": 0,
                 "scale": True,
                 "name": price_title,
-                "nameLocation": "end",
-                "nameGap": 12,
-                "nameTextStyle": {"color": SLATE, "fontSize": 10.5, "align": "right"},
-                "axisLabel": {"color": SLATE, "fontSize": 10.5},
-                "splitLine": {"lineStyle": {"color": GRID_LINE}},
+                "nameLocation": "middle",
+                "nameGap": 58,
+                "nameTextStyle": {"color": tk["muted"], "fontSize": 10.5},
+                "axisLabel": {"color": tk["muted"], "fontSize": 10.5},
+                "splitLine": {"lineStyle": {"color": tk["grid_line"]}},
             },
             {
                 "type": "value",
                 "gridIndex": 1,
                 "name": volume_title,
                 "nameLocation": "middle",
-                "nameGap": 46,
-                "nameTextStyle": {"color": SLATE, "fontSize": 10},
+                "nameGap": 58,
+                "nameTextStyle": {"color": tk["muted"], "fontSize": 10},
                 "axisLabel": {"show": False},
                 "splitLine": {"show": False},
             },
@@ -995,14 +1075,14 @@ def render_echarts_candlestick(
                 {
                     "yAxis": float(hl["y"]),
                     "lineStyle": {
-                        "color": hl.get("color", SLATE),
+                        "color": _adapt_color(hl.get("color", SLATE)),
                         "width": float(hl.get("width", 1.5)),
                         "type": hl.get("dash", "dashed"),
                     },
                     "label": {
                         "formatter": hl.get("label", ""),
                         "position": hl.get("position", "insideStartTop"),
-                        "color": hl.get("color", SLATE),
+                        "color": _adapt_color(hl.get("color", SLATE)),
                         "fontWeight": 600,
                         "fontSize": 10.5,
                     },
@@ -1015,6 +1095,7 @@ def render_echarts_candlestick(
 
     for ov in overlays:
         vals = [_clean_float(v) for v in (pd.to_numeric(df[ov["col"]], errors="coerce") * price_scale).tolist()]
+        ov_col = _adapt_color(ov.get("color", CORAL))
         series_list.append(
             {
                 "type": "line",
@@ -1024,11 +1105,11 @@ def render_echarts_candlestick(
                 "data": vals,
                 "showSymbol": False,
                 "lineStyle": {
-                    "color": ov.get("color", CORAL),
+                    "color": ov_col,
                     "width": float(ov.get("width", 1.6)),
                     "type": ov.get("dash", "solid"),
                 },
-                "itemStyle": {"color": ov.get("color", CORAL)},
+                "itemStyle": {"color": ov_col},
             }
         )
 
@@ -1039,7 +1120,6 @@ def render_echarts_candlestick(
             "xAxisIndex": 1,
             "yAxisIndex": 1,
             "data": vol_bars,
-            "itemStyle": {"color": "#94A3B8"},
             "barMaxWidth": 14,
         }
     )
@@ -1066,6 +1146,7 @@ def render_echarts_candlestick(
             )
         for lp_line in lower_panel.get("lines", ()):
             vals = [_clean_float(v) for v in pd.to_numeric(df[lp_line["col"]], errors="coerce").tolist()]
+            lp_col = _adapt_color(lp_line.get("color", OBSIDIAN))
             line_entry: dict[str, Any] = {
                 "type": "line",
                 "name": lp_line["name"],
@@ -1073,8 +1154,8 @@ def render_echarts_candlestick(
                 "yAxisIndex": 2,
                 "data": vals,
                 "showSymbol": False,
-                "lineStyle": {"color": lp_line.get("color", OBSIDIAN), "width": float(lp_line.get("width", 1.6))},
-                "itemStyle": {"color": lp_line.get("color", OBSIDIAN)},
+                "lineStyle": {"color": lp_col, "width": float(lp_line.get("width", 1.6))},
+                "itemStyle": {"color": lp_col},
             }
             if lp_line.get("mark_lines"):
                 line_entry["markLine"] = {
@@ -1085,17 +1166,18 @@ def render_echarts_candlestick(
             series_list.append(line_entry)
 
     tooltip = _tooltip_base("axis")
-    tooltip["axisPointer"] = {"type": "cross", "lineStyle": {"color": "#CBD5E1"}}
+    tooltip["axisPointer"] = {"type": "cross", "lineStyle": {"color": "#475569" if tk["dark"] else "#CBD5E1"}}
 
     option: dict[str, Any] = {
         "textStyle": _base_text_style(),
         "tooltip": tooltip,
         "axisPointer": {"link": [{"xAxisIndex": "all"}]},
         "legend": {
-            "top": 6,
-            "right": 16,
-            "itemGap": 14,
-            "textStyle": {"color": "#475569", "fontSize": 11},
+            "type": "scroll",
+            "top": 2,
+            "left": 8,
+            "right": 12,
+            "textStyle": {"color": tk["legend"], "fontSize": 11},
         },
         "grid": grids,
         "xAxis": x_axes,
@@ -1103,4 +1185,4 @@ def render_echarts_candlestick(
         "dataZoom": [{"type": "inside", "xAxisIndex": zoom_axes}],
         "series": series_list,
     }
-    st.echarts_chart(option, width="stretch", height=height, alt=alt, key=key)
+    _render_chart(option, height=height, alt=alt, key=key)

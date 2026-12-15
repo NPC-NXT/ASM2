@@ -25,7 +25,6 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
-apply_dashboard_style()
 
 ROOT = Path(__file__).parent
 
@@ -37,7 +36,7 @@ NAV: dict[str, tuple[str, str, str, str]] = {
     "Chất lượng dữ liệu": ("pages/03_Chat_luong_du_lieu.py", "Records", ":material/verified_user:", "Kiểm định chất lượng dữ liệu"),
     "Analytics": ("pages/04_Phan_tich_du_lieu.py", "Intelligence", ":material/monitoring:", "Phân tích dữ liệu khám phá"),
     "Phân cụm": ("pages/05_Machine_Learning.py", "Intelligence", ":material/hub:", "Phân cụm doanh nghiệp (ML)"),
-    "Dự báo & Paper Trading": ("pages/07_Mo_hinh.py", "Execution", ":material/account_balance_wallet:", "Mô hình dự báo & Paper Trading"),
+    "Mô hình & Giao dịch": ("pages/07_Mo_hinh.py", "Execution", ":material/account_balance_wallet:", "Mô hình dự báo & Giao dịch giả lập"),
     "Stock Prediction Simulator": ("pages/09_Stock_Prediction_Simulator.py", "Execution", ":material/sports_esports:", "Stock Prediction Simulator · Tiền ảo theo giá thị trường"),
     "HOSE AI Assistant": ("pages/10_HOSE_AI_Assistant.py", "Intelligence", ":material/smart_toy:", "HOSE AI Assistant · Trợ lý phân tích dữ liệu HOSE"),
     "Settings": ("pages/08_Settings.py", "System", ":material/settings:", "Cài đặt hệ thống"),
@@ -48,7 +47,7 @@ PRIMARY_RAIL = [
     "Tra cứu mã",
     "Analytics",
     "Phân cụm",
-    "Dự báo & Paper Trading",
+    "Mô hình & Giao dịch",
     "Stock Prediction Simulator",
     "HOSE AI Assistant",
 ]
@@ -73,16 +72,18 @@ st.session_state.setdefault("_last_auth_nonce", None)
 st.session_state.setdefault("oauth_csrf_state", "")
 
 @st.cache_resource
-def _get_prefs_service() -> PreferencesService:
+def _get_prefs_service(_schema_ver: int = 2) -> PreferencesService:
+    _ = _schema_ver
     return PreferencesService()
 
 
 @st.cache_resource
-def _get_auth_service() -> AuthService:
+def _get_auth_service(_schema_ver: int = 2) -> AuthService:
+    _ = _schema_ver
     return AuthService()
 
 
-prefs_svc = _get_prefs_service()
+prefs_svc = _get_prefs_service(2)
 if "auth_language" not in st.session_state:
     st.session_state.auth_language = prefs_svc.load("guest_local").get("language", "vi")
 
@@ -94,7 +95,7 @@ def _safe_secrets():
         return None
 
 
-auth_service = _get_auth_service()
+auth_service = _get_auth_service(2)
 
 # Handle OAuth callback when an already signed-in user connects Google ("action == 'link'")
 qp_code_top = st.query_params.get("code")
@@ -316,10 +317,52 @@ if not st.session_state.auth_user:
 # AUTHENTICATED WORKSPACE (Slim 78px Icon-Only Rail + Custom Account Header)
 # ==============================================================================
 current_user = st.session_state.auth_user
-user_prefs = prefs_svc.load(prefs_svc.user_key(current_user))
-st.session_state["user_prefs"] = user_prefs
+u_prefs_key = prefs_svc.user_key(current_user)
+if st.session_state.get("_prefs_loaded_for") != u_prefs_key or "user_prefs" not in st.session_state:
+    user_prefs = prefs_svc.load(u_prefs_key)
+    st.session_state["user_prefs"] = user_prefs
+    st.session_state["workspace_theme"] = "dark" if str(user_prefs.get("theme", "light")).lower() == "dark" else "light"
+    st.session_state["_prefs_loaded_for"] = u_prefs_key
+else:
+    user_prefs = dict(st.session_state["user_prefs"])
+    if "workspace_theme" not in st.session_state:
+        st.session_state["workspace_theme"] = "dark" if str(user_prefs.get("theme", "light")).lower() == "dark" else "light"
+    user_prefs["theme"] = st.session_state["workspace_theme"]
+    st.session_state["user_prefs"] = user_prefs
+
 active_lang = user_prefs.get("language", "vi")
+active_theme = st.session_state["workspace_theme"]
 st.session_state.auth_language = active_lang
+apply_dashboard_style(theme=active_theme)
+
+
+def _select_nav_page(target_label: str) -> None:
+    st.session_state["acct_dialog_section"] = None
+    st.session_state.hose_nav = target_label
+
+
+def _toggle_workspace_theme() -> None:
+    cur = st.session_state.get("workspace_theme", "light")
+    nxt = "light" if cur == "dark" else "dark"
+    st.session_state["workspace_theme"] = nxt
+    base_prefs = dict(st.session_state.get("user_prefs") or {})
+    base_prefs["theme"] = nxt
+    try:
+        saved = prefs_svc.save(base_prefs, user_key=u_prefs_key)
+        saved["theme"] = nxt
+        st.session_state["user_prefs"] = saved
+    except Exception:
+        st.session_state["user_prefs"] = base_prefs
+
+
+def _logout_current_user() -> None:
+    auth_service.revoke_session(str(st.session_state.get("auth_session_token", "")))
+    st.session_state.auth_user = None
+    st.session_state.auth_session_token = ""
+    st.session_state.auth_error = ""
+    st.session_state.auth_mode = "login"
+    st.session_state.pop("_prefs_loaded_for", None)
+
 
 avatar_title = escape(f"HOSE Analytics · {current_user['full_name']} ({current_user['email']})")
 avatar_initials = escape(str(current_user.get("initials", "RD")))
@@ -336,16 +379,15 @@ with st.sidebar:
         _path, _grp, icon, tip = NAV[label]
         is_active = st.session_state.hose_nav == label
         disp_tip = t(f"nav.{label}", active_lang, tip)
-        if st.button(
+        st.button(
             "",
             icon=icon,
             key=f"nav_{label}",
             type="primary" if is_active else "secondary",
             help=disp_tip,
-        ):
-            st.session_state["acct_dialog_section"] = None
-            st.session_state.hose_nav = label
-            st.rerun()
+            on_click=_select_nav_page,
+            args=(label,),
+        )
 
     st.html('<div class="sv-rail-divider"></div>')
 
@@ -353,36 +395,30 @@ with st.sidebar:
         _path, _grp, icon, tip = NAV[label]
         is_active = st.session_state.hose_nav == label
         disp_tip = t(f"nav.{label}", active_lang, tip)
-        if st.button(
+        st.button(
             "",
             icon=icon,
             key=f"nav_{label}",
             type="primary" if is_active else "secondary",
             help=disp_tip,
-        ):
-            st.session_state["acct_dialog_section"] = None
-            st.session_state.hose_nav = label
-            st.rerun()
+            on_click=_select_nav_page,
+            args=(label,),
+        )
 
-    if st.button(
+    st.button(
         "",
         icon=":material/logout:",
         key="nav_logout",
         type="secondary",
         help=f"{t('acct.logout', active_lang)} ({current_user['full_name']})",
-    ):
-        auth_service.revoke_session(str(st.session_state.get("auth_session_token", "")))
-        st.session_state.auth_user = None
-        st.session_state.auth_session_token = ""
-        st.session_state.auth_error = ""
-        st.session_state.auth_mode = "login"
-        st.rerun()
+        on_click=_logout_current_user,
+    )
 
 # Custom Floating Top Header Bar (replaces hidden Streamlit default chrome)
 active_label = st.session_state.hose_nav
 page_path, group_name, _icon, _tip = NAV[active_label]
 
-bar_left, bar_mid, bar_right = st.columns([1.85, 1.45, 1.35], vertical_alignment="center")
+bar_left, bar_mid, bar_right = st.columns([1.8, 1.35, 1.55], vertical_alignment="center")
 with bar_left:
     render_top_bar(
         t(f"grp.{group_name}", active_lang, group_name),
@@ -408,7 +444,24 @@ with bar_mid:
     if chosen_disp and chosen_disp in disp_to_internal:
         st.session_state.global_horizon = disp_to_internal[chosen_disp]
 with bar_right:
-    render_account_header_widget(current_user, user_prefs, auth_service)
+    theme_col, acct_col = st.columns([0.24, 1.76], vertical_alignment="center", gap="small")
+    with theme_col:
+        is_dark_now = active_theme == "dark"
+        toggle_help = (
+            ("Switch to Light mode" if is_dark_now else "Switch to Dark mode")
+            if active_lang == "en"
+            else ("Chuyển sang chế độ Sáng (nền trắng)" if is_dark_now else "Chuyển sang chế độ Tối (nền đen)")
+        )
+        st.button(
+            "",
+            icon=":material/light_mode:" if is_dark_now else ":material/dark_mode:",
+            key="workspace_theme_toggle",
+            type="secondary",
+            help=toggle_help,
+            on_click=_toggle_workspace_theme,
+        )
+    with acct_col:
+        render_account_header_widget(current_user, user_prefs, auth_service)
 
 if st.session_state.get("oauth_link_notice"):
     st.success(st.session_state.pop("oauth_link_notice"))

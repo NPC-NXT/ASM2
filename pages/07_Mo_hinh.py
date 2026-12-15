@@ -43,6 +43,7 @@ from src.models.supervised import (
     make_supervised_frame,
     predict_new_rows,
     run_experiments,
+    summarize_win_loss_metrics,
     walk_forward_backtest_summary,
 )
 from src.trading.paper import (
@@ -60,25 +61,13 @@ _prefs_root = st.session_state.get("user_prefs") or {}
 _lang = "en" if str(_prefs_root.get("language", "vi")).lower() == "en" else "vi"
 
 render_page_header(
-    "EXECUTION / FORECASTING & PAPER TRADING",
-    tr("Trung tâm mô hình, dự báo & giao dịch giả lập", "Forecasting & Paper Trading Desk", _lang),
+    "EXECUTION / MODELS & TRADING",
+    tr("Mô hình & Giao dịch", "Models & Trading", _lang),
     tr(
-        "Huấn luyện hồi quy/phân loại chống rò rỉ thời gian, hiệu chỉnh xác suất Platt, "
-        "mô phỏng quy tắc sàn HOSE (Open t+1, Lô 100 cp, T+2, ±7%, Thuế 0.1%) và quản lý danh mục SQLite.",
-        "Leak-free regression/classification training, Platt probability calibration, "
-        "HOSE rule simulation (Open t+1, 100-share lots, T+2, ±7%, 0.1% tax), and SQLite portfolio tracking.",
+        "Huấn luyện nhanh, phân tích tỷ lệ Thắng/Thua ngoài mẫu, kiểm chứng Backtest chuẩn HOSE (Open t+1, Lô 100 cp, T+2, ±7%, Thuế 0.1%) & Giao dịch giả lập.",
+        "Fast ML training, out-of-sample Win/Loss breakdown, HOSE rule backtesting (Open t+1, 100-share lots, T+2, ±7%, 0.1% tax) & Paper Trading.",
         _lang,
     ),
-)
-st.warning(
-    tr(
-        "Dữ liệu lịch sử đóng gói hiện được xác định là CafeF (đơn vị giá nghìn đồng). "
-        "Mọi mô phỏng Backtest và Paper Trading chỉ phục vụ nghiên cứu, không kết nối broker và không gửi lệnh thật.",
-        "Bundled historical data uses CafeF pricing (thousands of VND). "
-        "All Backtest & Paper Trading simulations are for research only — no real broker connection or live orders.",
-        _lang,
-    ),
-    icon=":material/info:",
 )
 
 try:
@@ -214,27 +203,37 @@ if tab_train.open:
         ) or task_options[0]
         task = "regression" if task_label == task_options[0] else "classification"
 
-        opt1, opt2 = st.columns(2)
-        tune = opt1.checkbox(
-            tr("Tối ưu siêu tham số Random Forest (GridSearchCV theo thời gian)", "Tune Random Forest hyperparameters (Time-series GridSearchCV)", _lang),
+        opt1, opt2, opt3 = st.columns(3)
+        fast_mode = opt1.checkbox(
+            tr("Huấn luyện nhanh (~2–4 giây)", "Fast training (~2–4s)", _lang),
+            value=True,
+            key="phase2_fast_mode_checkbox",
+            help=tr(
+                "Tối ưu cây quyết định & dùng 18.000 dòng gần nhất để huấn luyện cực nhanh mà vẫn chia Train/Val/Test chuẩn thời gian.",
+                "Uses compact tree settings and latest 18,000 rows for ultra-fast chronological training.",
+                _lang,
+            ),
+        )
+        tune = opt2.checkbox(
+            tr("Tối ưu Random Forest (GridSearchCV)", "Tune Random Forest (GridSearchCV)", _lang),
             value=False,
             key="phase2_tune_checkbox",
         )
         calibrate = False
         if task == "classification":
-            calibrate = opt2.checkbox(
-                tr("Hiệu chỉnh xác suất Platt (fit trên tập Validation nội bộ)", "Platt probability calibration (fit on Validation split)", _lang),
+            calibrate = opt3.checkbox(
+                tr("Hiệu chỉnh xác suất Platt", "Platt probability calibration", _lang),
                 value=True,
                 key="phase2_calibrate_checkbox",
                 help=tr(
-                    "Hiệu chỉnh xác suất dự báo tăng bằng Platt Scaling để sát với tần suất thực tế hơn (giảm Brier score).",
-                    "Calibrates upward probabilities with Platt Scaling to better match empirical frequency (lower Brier score).",
+                    "Hiệu chỉnh xác suất dự báo tăng bằng Platt Scaling trên Validation để sát thực tế hơn.",
+                    "Calibrates upward probabilities with Platt Scaling on Validation split.",
                     _lang,
                 ),
             )
 
         if st.button(
-            tr("Huấn luyện và đánh giá", "Train & Evaluate", _lang),
+            tr("Huấn luyện & Phân tích ngay", "Train & Analyze Now", _lang),
             icon=":material/model_training:",
             type="primary",
             width="stretch",
@@ -243,22 +242,33 @@ if tab_train.open:
             try:
                 with st.spinner(
                     tr(
-                        "Đang tạo 19 đặc trưng, chia Train/Val/Test theo thời gian và huấn luyện...",
-                        "Building 19 features, splitting Train/Val/Test chronologically, and training...",
+                        "Đang tạo 19 đặc trưng, huấn luyện các mô hình và tính tỷ lệ Thắng/Thua...",
+                        "Building 19 features, training models, and computing Win/Loss rates...",
                         _lang,
                     )
                 ):
-                    result = run_experiments(raw, task, tune=tune, calibrate=calibrate)
+                    result = run_experiments(raw, task, tune=tune, calibrate=calibrate, fast_mode=fast_mode)
                 st.session_state[f"phase2_{task}"] = result
                 if task == "classification":
                     st.session_state.pop("phase2_backtest", None)
                 sel_metric = result["metadata"].get("selection_metric", "Validation")
+                sec_took = result["metadata"].get("training_seconds", "—")
+                wl_top = result.get("win_loss") or {}
+                wl_msg = (
+                    tr(
+                        f" · Tỷ lệ Thắng {wl_top['win_rate_pct']:.1f}% / Thua {wl_top['loss_rate_pct']:.1f}%",
+                        f" · Win {wl_top['win_rate_pct']:.1f}% / Loss {wl_top['loss_rate_pct']:.1f}%",
+                        _lang,
+                    )
+                    if wl_top.get("has_data")
+                    else ""
+                )
                 run_id = result["metadata"].get("registry_run_id")
-                run_tag = tr(f" · Đã lưu Model Registry Run #{run_id}", f" · Saved Model Registry Run #{run_id}", _lang) if run_id else ""
+                run_tag = tr(f" · Run #{run_id}", f" · Run #{run_id}", _lang) if run_id else ""
                 st.success(
                     tr(
-                        f"Hoàn tất {task}. Mô hình được chọn theo {sel_metric}: **{result['best_name']}**{run_tag}.",
-                        f"Completed {task}. Selected by {sel_metric}: **{result['best_name']}**{run_tag}.",
+                        f"Hoàn tất trong **{sec_took}s**! Mô hình tốt nhất ({sel_metric}): **{result['best_name']}**{wl_msg}{run_tag}.",
+                        f"Completed in **{sec_took}s**! Best model ({sel_metric}): **{result['best_name']}**{wl_msg}{run_tag}.",
                         _lang,
                     )
                 )
@@ -314,7 +324,7 @@ if tab_train.open:
                             height=360,
                             show_legend=True,
                             title=f"Actual vs Predicted Close · {saved_ticker}",
-                            value_formatter=",.2f",
+                            value_formatter="%,.2f",
                             alt=f"So sánh giá đóng cửa thực tế và dự báo của mã {saved_ticker}",
                             key=f"saved_avp_{saved_ticker}_{saved_model}",
                         )
@@ -351,7 +361,7 @@ if tab_train.open:
                         height=max(400, 60 + 22 * len(saved_imp)),
                         x_title="Importance",
                         value_name="Importance",
-                        value_formatter=".4f",
+                        value_formatter="%.4f",
                         alt="Biểu đồ thanh ngang mức độ quan trọng của các đặc trưng đầu vào",
                         key=f"saved_feat_imp_{task}",
                     )
@@ -364,6 +374,135 @@ if tab_train.open:
         test_start_label = meta.get("test_start_target_date") or meta.get("test_start", "N/A")
         sel_metric = meta.get("selection_metric", "Validation")
         cal_text = " · Platt Calibration: Bật" if meta.get("calibrated") else ""
+        wl = result.get("win_loss") or summarize_win_loss_metrics(
+            result.get("predictions", pd.DataFrame()), best_name=result["best_name"], task=task
+        )
+
+        # Post-training Win/Loss % Analysis Panel
+        if wl.get("has_data"):
+            st.space("small")
+            with st.container(border=True):
+                sec_info = f" ({meta.get('training_seconds')}s)" if meta.get("training_seconds") is not None else ""
+                render_section_heading(
+                    tr(
+                        f"Phân tích sau huấn luyện & Tỷ lệ Thắng / Thua · {result['best_name']}{sec_info}",
+                        f"Post-Training Analysis & Win/Loss Breakdown · {result['best_name']}{sec_info}",
+                        _lang,
+                    ),
+                    tr(
+                        f"Đánh giá trên {wl['total_cases']:,} dự báo ngoài mẫu (từ {test_start_label}). Thắng = dự báo đúng xu hướng thực tế phiên kế.",
+                        f"Evaluated on {wl['total_cases']:,} out-of-sample Test predictions (from {test_start_label}). Win = correct next-session direction.",
+                        _lang,
+                    ),
+                )
+                pf_str = f"PF {wl['profit_factor']:.2f}" if wl.get("profit_factor") is not None else "PF —"
+                render_kpi_grid([
+                    {
+                        "icon": "trending",
+                        "label": tr("Tỷ lệ Thắng (Đúng hướng)", "Win Rate (Correct)", _lang),
+                        "value": f"{wl['win_rate_pct']:.1f}%",
+                        "delta": tr(f"{wl['win_count']:,} / {wl['total_cases']:,} phiên", f"{wl['win_count']:,} / {wl['total_cases']:,} sessions", _lang),
+                        "delta_tone": "pos" if wl["win_rate_pct"] >= 50.0 else "neu",
+                        "caption": tr("Tỷ lệ dự đoán chính xác xu hướng", "Correct directional calls", _lang),
+                        "variant": "mint",
+                    },
+                    {
+                        "icon": "trending",
+                        "label": tr("Tỷ lệ Thua (Sai hướng)", "Loss Rate (Incorrect)", _lang),
+                        "value": f"{wl['loss_rate_pct']:.1f}%",
+                        "delta": tr(f"{wl['loss_count']:,} / {wl['total_cases']:,} phiên", f"{wl['loss_count']:,} / {wl['total_cases']:,} sessions", _lang),
+                        "delta_tone": "neg" if wl["loss_rate_pct"] > 50.0 else "neu",
+                        "caption": tr("Tổng Thắng + Thua = 100%", "Win + Loss = 100%", _lang),
+                    },
+                    {
+                        "icon": "activity",
+                        "label": tr("Thắng riêng lệnh báo TĂNG", "Win Rate on BUY Signals", _lang),
+                        "value": f"{wl['buy_win_rate_pct']:.1f}%",
+                        "delta": tr(f"{wl['buy_win_count']:,} thắng / {wl['buy_signals']:,} lệnh", f"{wl['buy_win_count']:,} wins / {wl['buy_signals']:,} buys", _lang),
+                        "delta_tone": "pos" if wl["buy_win_rate_pct"] >= 50.0 else "neu",
+                        "caption": tr(f"Lệnh Tăng sai: {wl['buy_loss_rate_pct']:.1f}%", f"Losing buys: {wl['buy_loss_rate_pct']:.1f}%", _lang),
+                    },
+                    {
+                        "icon": "sparkles",
+                        "label": tr("Biên độ TB Thắng / Thua", "Avg Win vs Loss Return", _lang),
+                        "value": f"+{wl['avg_win_return_pct']:.2f}% / -{wl['avg_loss_return_pct']:.2f}%",
+                        "delta": f"{pf_str} · Exp {wl['expectancy_pct']:+.2f}%",
+                        "delta_tone": "pos" if wl["expectancy_pct"] > 0 else "neg",
+                        "caption": tr("Trước phí, thuế & độ trễ T+2", "Before fees, tax & T+2 lock", _lang),
+                    },
+                ])
+
+                c_donut, c_analysis = st.columns([1.0, 1.55], gap="large")
+                with c_donut:
+                    render_echarts_donut(
+                        [
+                            tr(f"Thắng ({wl['win_rate_pct']:.1f}%)", f"Win ({wl['win_rate_pct']:.1f}%)", _lang),
+                            tr(f"Thua ({wl['loss_rate_pct']:.1f}%)", f"Loss ({wl['loss_rate_pct']:.1f}%)", _lang),
+                        ],
+                        [float(wl["win_count"]), float(wl["loss_count"])],
+                        colors=("#10B981", "#EF4444"),
+                        height=265,
+                        alt=tr("Biểu đồ tròn tỷ lệ Thắng và Thua của mô hình sau huấn luyện", "Post-training Win vs Loss percentage donut chart", _lang),
+                        key=f"live_wl_donut_{task}",
+                    )
+                with c_analysis:
+                    # Auto-generated grounded interpretation
+                    best_m_row = metrics.loc[metrics["Model"].eq(result["best_name"])].iloc[0]
+                    gap_col = "Generalization_Gap_RMSE" if task == "regression" else "Generalization_Gap_F1"
+                    gap_val = float(best_m_row[gap_col]) if gap_col in best_m_row and pd.notna(best_m_row[gap_col]) else 0.0
+                    naive_rows = [b for b in wl.get("model_breakdown", []) if str(b["model"]).startswith("Naive")]
+                    best_naive_wr = max((float(b["win_rate_pct"]) for b in naive_rows), default=50.0)
+                    vs_naive = wl["win_rate_pct"] - best_naive_wr
+                    overfit_vi = (
+                        "Mức chênh lệch Train-Test nhỏ → mô hình khái quát khá ổn, ít quá khớp (overfitting)."
+                        if abs(gap_val) < 0.08
+                        else "Có dấu hiệu chênh lệch Train-Test khá rõ → nên thận trọng với khả năng quá khớp (overfitting)."
+                    )
+                    overfit_en = (
+                        "Small Train-Test gap → low overfitting risk."
+                        if abs(gap_val) < 0.08
+                        else "Noticeable Train-Test gap → monitor potential overfitting."
+                    )
+                    if _lang == "vi":
+                        st.markdown(
+                            f"""
+**Nhận định kết quả sau huấn luyện:**
+- **Hiệu quả dự đoán xu hướng:** Mô hình **{result['best_name']}** đạt **tỷ lệ Thắng {wl['win_rate_pct']:.1f}%** (`{wl['win_count']:,}` phiên đúng) và **tỷ lệ Thua {wl['loss_rate_pct']:.1f}%** (`{wl['loss_count']:,}` phiên sai) trên `{wl['total_cases']:,}` mẫu Test ngoài thời gian.
+- **So với mốc cơ sở (Baseline):** Tỷ lệ thắng chênh **`{vs_naive:+.1f}%`** so với dự đoán ngây thơ tốt nhất (`{best_naive_wr:.1f}%`). Với riêng tín hiệu báo **TĂNG**, tỷ lệ thắng là **`{wl['buy_win_rate_pct']:.1f}%`** (`{wl['buy_win_count']:,}/{wl['buy_signals']:,}` lệnh).
+- **Biên độ lãi/lỗ & độ ổn định:** Trung bình mỗi phiên thắng ăn **`+{wl['avg_win_return_pct']:.2f}%`**, mỗi phiên thua mất **`-{wl['avg_loss_return_pct']:.2f}%`** (kỳ vọng trước phí `{wl['expectancy_pct']:+.2f}%`/phiên). {overfit_vi}
+- **Bước kiểm chứng tiếp theo:** Chuyển sang tab **Backtest chiến lược** ở trên để mô phỏng lệnh thật với quy tắc HOSE (khớp `Open[t+1]`, lô `100` cp, khóa `T+2.5`, thuế bán `0.1%`).
+"""
+                        )
+                    else:
+                        st.markdown(
+                            f"""
+**Post-Training Diagnostic Summary:**
+- **Directional Hit Rate:** **{result['best_name']}** achieved a **{wl['win_rate_pct']:.1f}% Win Rate** (`{wl['win_count']:,}` hits) and **{wl['loss_rate_pct']:.1f}% Loss Rate** (`{wl['loss_count']:,}` misses) across `{wl['total_cases']:,}` out-of-sample Test cases.
+- **Vs. Baseline:** Win rate delta vs. strongest Naive baseline (`{best_naive_wr:.1f}%`) is **`{vs_naive:+.1f}%`**. Among **BUY** signals alone, win rate is **`{wl['buy_win_rate_pct']:.1f}%`** (`{wl['buy_win_count']:,}/{wl['buy_signals']:,}`).
+- **Return Asymmetry & Fit:** Average win `+{wl['avg_win_return_pct']:.2f}%` vs. average loss `-{wl['avg_loss_return_pct']:.2f}%` (pre-cost expectancy `{wl['expectancy_pct']:+.2f}%`). {overfit_en}
+- **Next Step:** Open **Strategy Backtest** to validate after HOSE `Open[t+1]` execution, `100`-share lots, `T+2.5` lock & `0.1%` sell tax.
+"""
+                        )
+
+                if wl.get("model_breakdown"):
+                    bd_df = pd.DataFrame(wl["model_breakdown"])[
+                        ["model", "win_rate_pct", "loss_rate_pct", "buy_win_rate_pct", "buy_signals", "expectancy_pct"]
+                    ].rename(
+                        columns={
+                            "model": tr("Mô hình", "Model", _lang),
+                            "win_rate_pct": tr("Thắng (%)", "Win (%)", _lang),
+                            "loss_rate_pct": tr("Thua (%)", "Loss (%)", _lang),
+                            "buy_win_rate_pct": tr("Thắng MUA (%)", "Buy Win (%)", _lang),
+                            "buy_signals": tr("Số lệnh MUA", "Buy Signals", _lang),
+                            "expectancy_pct": tr("Kỳ vọng (%/phiên)", "Expectancy (%)", _lang),
+                        }
+                    )
+                    st.dataframe(
+                        bd_df,
+                        hide_index=True,
+                        width="stretch",
+                        alt=tr("Bảng so sánh tỷ lệ Thắng và Thua giữa các mô hình sau huấn luyện", "Win and Loss percentage comparison across trained models", _lang),
+                    )
 
         st.space("small")
         with st.container(border=True):
@@ -390,7 +529,7 @@ if tab_train.open:
                         height=340,
                         title="RMSE trên tập Test (càng thấp càng tốt)",
                         value_name="Test RMSE",
-                        value_formatter=".4f",
+                        value_formatter="%.4f",
                         alt="So sánh chỉ số Test RMSE giữa các mô hình hồi quy",
                         key="live_reg_rmse",
                     )
@@ -415,7 +554,7 @@ if tab_train.open:
                     height=340,
                     title="F1-score trên tập Test",
                     value_name="Test F1",
-                    value_formatter=".4f",
+                    value_formatter="%.4f",
                     alt="So sánh F1-score trên tập Test giữa các mô hình phân loại",
                     key="live_clf_f1",
                 )
@@ -527,7 +666,7 @@ if tab_train.open:
                     title="Feature Importance · Random Forest",
                     x_title="Importance",
                     value_name="Importance",
-                    value_formatter=".4f",
+                    value_formatter="%.4f",
                     alt="Biểu đồ thanh ngang mức độ quan trọng của các đặc trưng từ Random Forest",
                     key=f"live_feat_imp_{task}",
                 )
@@ -926,7 +1065,7 @@ if tab_backtest.open:
                 height=340,
                 show_legend=True,
                 y_title="Hệ số vốn (bắt đầu = 1.0)",
-                value_formatter=".4f",
+                value_formatter="%.4f",
                 alt="So sánh đường cong vốn chiến lược sau chi phí với Benchmark Buy and Hold",
                 key="bt_equity_chart",
             )
@@ -949,7 +1088,7 @@ if tab_backtest.open:
                     height=210,
                     show_legend=False,
                     y_title="Drawdown (%)",
-                    value_formatter=".2f",
+                    value_formatter="%.2f",
                     alt="Biểu đồ mức sụt giảm từ đỉnh Drawdown của chiến lược trong giai đoạn backtest",
                     key="bt_drawdown_chart",
                 )
@@ -1079,7 +1218,7 @@ if tab_desk.open:
             max_buy_qty = max_buy_lots * HOSE_LOT_SIZE
 
             st.html(f"""
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#F7F7F5;border:1px solid #EAEAEF;border-radius:10px;padding:0.55rem 0.75rem;margin-bottom:0.65rem;font-size:0.78rem;">
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--sv-soft);border:1px solid var(--sv-border);color:var(--sv-ink);border-radius:10px;padding:0.55rem 0.75rem;margin-bottom:0.65rem;font-size:0.78rem;">
               <span><b>Sàn:</b> <span style="color:#0891B2;font-weight:700;">{floor_vnd:,.0f}</span></span>
               <span><b>TC:</b> <span style="color:#CA8A04;font-weight:700;">{ref_price_vnd:,.0f}</span></span>
               <span><b>Trần:</b> <span style="color:#9333EA;font-weight:700;">{ceil_vnd:,.0f}</span></span>
@@ -1342,16 +1481,6 @@ if tab_registry.open:
 # ==============================================================================
 if tab_usd.open:
   with tab_usd:
-    st.warning(
-        tr(
-            "CHỈ LÀ MÔ PHỎNG: không nhận tiền thật, không kết nối ngân hàng/broker. "
-            "Các giá khởi tạo là dữ liệu demo minh họa; không dùng để ra quyết định đầu tư.",
-            "SIMULATION ONLY: no real money, no bank or broker link. "
-            "Initial quotes are demo illustrations and must not be used for real investment decisions.",
-            _lang,
-        ),
-        icon=":material/science:",
-    )
     usd_db = USDPaperTrading()
     summary = usd_db.summary()
     _prefs_u = st.session_state.get("user_prefs") or {}

@@ -1,0 +1,53 @@
+{
+  "random_state": 42,
+  "features": [
+    "Daily_Return_Std_Conditional",
+    "Rolling_Volatility_20D_Median_Conditional",
+    "Rolling_Volatility_20D_P95_Conditional",
+    "Maximum_Drawdown_Close_Conditional"
+  ],
+  "feature_sets": {
+    "Giá (cốt lõi)": [
+      "Daily_Return_Std_Conditional",
+      "Rolling_Volatility_20D_Median_Conditional",
+      "Rolling_Volatility_20D_P95_Conditional",
+      "Maximum_Drawdown_Close_Conditional"
+    ],
+    "Giá + CV Volume (độ nhạy)": [
+      "Daily_Return_Std_Conditional",
+      "Rolling_Volatility_20D_Median_Conditional",
+      "Rolling_Volatility_20D_P95_Conditional",
+      "Maximum_Drawdown_Close_Conditional",
+      "Volume_CV_Descriptive"
+    ]
+  },
+  "scalers": [
+    "StandardScaler",
+    "RobustScaler"
+  ],
+  "interpretation": "Khám phá có điều kiện từ Close chưa xác minh basis; Cluster ID không phải nhãn rủi ro.",
+  "n_companies": 43,
+  "algorithms": [
+    "KMeans",
+    "Agglomerative",
+    "DBSCAN"
+  ],
+  "quality_diagnostics": {
+    "input_rows": 53385,
+    "tickers": 43,
+    "union_dates": 1242,
+    "rolling_window": 20,
+    "jump_threshold": 0.1,
+    "return_rows": 53330,
+    "gap_skipped_pairs": 12,
+    "ohlc_flag_rows": 16,
+    "suspicious_jump_count": 72,
+    "insufficient_history_tickers": [],
+    "calendar_note": "Hợp ngày quan sát trong tệp; không phải lịch giao dịch HOSE độc lập."
+  },
+  "run_timestamp_utc": "2026-12-14T15:27:42.425542+00:00",
+  "source_file": "data/processed/stock_data_processed.csv",
+  "source_sha256": "538b130da184f8eabe9ca7d81d1e72409bd8fc7dc52cbe5c893436a754056c5a",
+  "sklearn_version": "1.10.0",
+  "conditional_price_basis_warning": "CafeF Close basis/corporate-action methodology chưa xác minh; kết quả chỉ thăm dò."
+}

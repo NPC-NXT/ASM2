@@ -108,9 +108,38 @@ def build_market_board_snapshot_cached(
     return _build_market_board_by_fingerprint(fp, str(path), price_multiplier=price_multiplier).copy()
 
 
+@st.cache_data(max_entries=128, ttl=600, show_spinner=False)
+def _predict_ticker_up_prob_cached(
+    fingerprint: tuple[int, int, int, int],
+    path: str,
+    ticker_code: str,
+    model_mtime: int,
+) -> float | None:
+    _ = model_mtime
+    from src.models.supervised import predict_new_rows
+
+    frame = _load_processed_by_fingerprint(fingerprint, path)
+    recent_dates = sorted(frame["Date"].dropna().unique())[-60:]
+    recent_panel = frame[frame["Date"].isin(recent_dates)]
+    fc = predict_new_rows(recent_panel, "classification", ticker=ticker_code)
+    if not fc.empty and "Probability_Up" in fc.columns:
+        return float(fc.sort_values("Date").iloc[-1]["Probability_Up"])
+    return None
+
+
+def predict_ticker_up_prob_cached(
+    ticker_code: str,
+    model_mtime: int,
+    path: str | Path = PROCESSED_PATH,
+) -> float | None:
+    fp = data_fingerprint(path, STAGING_PATH)
+    return _predict_ticker_up_prob_cached(fp, str(path), str(ticker_code), int(model_mtime))
+
+
 def clear_data_caches() -> None:
     _load_processed_by_fingerprint.clear()
     _build_features_by_fingerprint.clear()
     _run_clustering_by_fingerprint.clear()
     _build_vol_surface_by_fingerprint.clear()
     _build_market_board_by_fingerprint.clear()
+    _predict_ticker_up_prob_cached.clear()

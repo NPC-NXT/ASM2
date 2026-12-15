@@ -516,17 +516,17 @@ if st.session_state["sim_active_tab_id"] == "market":
                 )
                 px_color = "#0F7B4D" if q_chg > 0 else ("#DC2626" if q_chg < 0 else "#CA8A04")
                 st.html(f"""
-                <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:0.65rem 0.9rem;margin-bottom:0.75rem;font-size:0.82rem;">
+                <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--sv-soft);border:1px solid var(--sv-border);color:var(--sv-ink);border-radius:12px;padding:0.65rem 0.9rem;margin-bottom:0.75rem;font-size:0.82rem;">
                   <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
                     <span><b>{selected_ticker}:</b> <span style="font-size:1.1rem;font-weight:750;color:{px_color};">{q_last:,.0f} đ</span> <span style="color:{px_color};font-weight:650;">({q_chg:+.2f}%)</span></span>
                     {stream_tag}
-                    <span style="color:#CBD5E1;">|</span>
+                    <span style="color:var(--sv-border);">|</span>
                     <span><b>{tr('TC', 'Ref', lang)}:</b> {q_ref:,.0f}</span>
                     <span><b>{tr('Trần', 'Ceil', lang)}:</b> {float(q_row_live.get('ceiling_price') or 0):,.0f}</span>
                     <span><b>{tr('Sàn', 'Floor', lang)}:</b> {float(q_row_live.get('floor_price') or 0):,.0f}</span>
                     <span><b>{tr('KLGD', 'Vol', lang)}:</b> {q_vol:,}</span>
                   </div>
-                  <div style="font-weight:650;color:#14151A;">
+                  <div style="font-weight:650;color:var(--sv-ink);">
                     {tr('Số dư', 'Balance', lang)}: {live_bal} · {live_acct['wins']}W/{live_acct['losses']}L
                   </div>
                 </div>
@@ -783,7 +783,7 @@ if st.session_state["sim_active_tab_id"] == "market":
 
             preview = pred_svc.preview_payout(stake_usd)
             st.html(f"""
-            <div style="background:#FFF8F6;border:1px solid #FFD4C6;border-radius:12px;padding:0.75rem 0.9rem;margin:0.5rem 0 0.85rem;font-size:0.81rem;line-height:1.55;">
+            <div style="background:var(--sv-coral-soft);border:1px solid var(--sv-coral-border);color:var(--sv-ink);border-radius:12px;padding:0.75rem 0.9rem;margin:0.5rem 0 0.85rem;font-size:0.81rem;line-height:1.55;">
               <div><b>{tr('Cách phân định Thắng / Thua công khai:', 'Transparent Win / Loss Rules:', lang)}</b></div>
               <div>• {tr('Khi hết giờ', 'At expiry')}: <b>UP</b> {tr('thắng nếu Giá chốt > Giá đặt', 'wins if Close > Entry', lang)}; <b>DOWN</b> {tr('thắng nếu Giá chốt < Giá đặt', 'wins if Close < Entry', lang)}.</div>
               <div>• {tr('Dự đoán đúng: nhận lại', 'Correct call: return', lang)} <b>${preview['stake_usd']:,.2f}</b> + <b>${preview['win_reward_usd']:,.2f}</b> ({tr('thưởng', 'reward', lang)} <b>+{preview['reward_rate_pct']:.0f}%</b> = <b>${preview['win_total_return_usd']:,.2f}</b>).</div>

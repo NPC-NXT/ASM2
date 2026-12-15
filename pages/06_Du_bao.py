@@ -17,6 +17,7 @@ from src.dashboard_ui import (
 from src.data.cache import (
     build_market_board_snapshot_cached,
     load_processed_cached,
+    predict_ticker_up_prob_cached,
     run_clustering_cached,
 )
 from src.data.research import PROCESSED_PATH, PROJECT_ROOT, STAGING_PATH
@@ -241,17 +242,20 @@ if tab_lookup.open:
             },
         ])
 
-        # Vietnamese stock-board strip: 52W High/Low + AI signal (if saved model exists)
+        # Vietnamese stock-board strip: 52W High/Low + AI signal (cached in src.data.cache across page switches)
         tail_252 = tech_all.tail(252)
         high_52w = float(tail_252["High"].max()) * CAFEF_PRICE_MULTIPLIER
         low_52w = float(tail_252["Low"].min()) * CAFEF_PRICE_MULTIPLIER
+
         ai_note = tr("Chưa huấn luyện mô hình", "No trained model yet", _lang)
         clf_path = MODEL_DIR / "classification_best.joblib"
         if clf_path.exists():
             try:
-                fc = predict_new_rows(raw.tail(15000), "classification", ticker=selected_ticker)
-                if not fc.empty and "Probability_Up" in fc.columns:
-                    p_up = float(fc.sort_values("Date").iloc[-1]["Probability_Up"])
+                p_up = predict_ticker_up_prob_cached(
+                    selected_ticker,
+                    int(clf_path.stat().st_mtime),
+                )
+                if p_up is not None:
                     tone_txt = tr("Tích cực", "Bullish", _lang) if p_up >= 0.55 else tr("Thận trọng", "Cautious", _lang)
                     ai_note = tr(
                         f"Xác suất tăng phiên sau: {p_up:.1%} ({tone_txt})",
@@ -262,7 +266,7 @@ if tab_lookup.open:
                 ai_note = tr("Chưa thể suy luận từ artifact hiện có", "Unable to score with saved artifact", _lang)
 
         st.html(f"""
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#FFFFFF;border:1px solid #EAEAEF;border-radius:14px;padding:0.75rem 1rem;margin-bottom:1rem;font-size:0.82rem;">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--sv-surface);border:1px solid var(--sv-border);color:var(--sv-ink);border-radius:14px;padding:0.75rem 1rem;margin-bottom:1rem;font-size:0.82rem;">
           <span><b>{tr('Biên độ 52T:', '52W Range:', _lang)}</b> <span style="color:#0891B2;font-weight:650;">{low_52w:,.0f} đ</span> – <span style="color:#9333EA;font-weight:650;">{high_52w:,.0f} đ</span></span>
           <span style="color:#D4D4DD;">|</span>
           <span><b>{tr('Trần/Sàn phiên cuối:', 'Last Ceil/Ref/Floor:', _lang)}</b> <span style="color:#9333EA;font-weight:650;">{ceil_vnd:,.0f}</span> / <span style="color:#CA8A04;font-weight:650;">{ref_vnd:,.0f}</span> / <span style="color:#0891B2;font-weight:650;">{floor_vnd:,.0f}</span></span>

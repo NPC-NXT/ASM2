@@ -1,0 +1,61 @@
+﻿Feature_Set,Algorithm,Scaler,n_clusters,Compared_Seed,ARI_vs_42
+Giá (cốt lõi),KMeans,StandardScaler,2,7,1.0
+Giá (cốt lõi),KMeans,StandardScaler,2,21,1.0
+Giá (cốt lõi),KMeans,StandardScaler,2,99,1.0
+Giá (cốt lõi),KMeans,StandardScaler,3,7,1.0
+Giá (cốt lõi),KMeans,StandardScaler,3,21,0.7668323542702215
+Giá (cốt lõi),KMeans,StandardScaler,3,99,1.0
+Giá (cốt lõi),KMeans,StandardScaler,4,7,1.0
+Giá (cốt lõi),KMeans,StandardScaler,4,21,1.0
+Giá (cốt lõi),KMeans,StandardScaler,4,99,1.0
+Giá (cốt lõi),KMeans,StandardScaler,5,7,1.0
+Giá (cốt lõi),KMeans,StandardScaler,5,21,0.9290452938205085
+Giá (cốt lõi),KMeans,StandardScaler,5,99,0.8677032423355635
+Giá (cốt lõi),KMeans,StandardScaler,6,7,0.49044740024183797
+Giá (cốt lõi),KMeans,StandardScaler,6,21,0.7499224979229443
+Giá (cốt lõi),KMeans,StandardScaler,6,99,0.9460154241645244
+Giá (cốt lõi),KMeans,RobustScaler,2,7,1.0
+Giá (cốt lõi),KMeans,RobustScaler,2,21,1.0
+Giá (cốt lõi),KMeans,RobustScaler,2,99,1.0
+Giá (cốt lõi),KMeans,RobustScaler,3,7,0.7668323542702215
+Giá (cốt lõi),KMeans,RobustScaler,3,21,1.0
+Giá (cốt lõi),KMeans,RobustScaler,3,99,0.7668323542702215
+Giá (cốt lõi),KMeans,RobustScaler,4,7,0.8553553780453528
+Giá (cốt lõi),KMeans,RobustScaler,4,21,0.8553553780453528
+Giá (cốt lõi),KMeans,RobustScaler,4,99,0.8553553780453528
+Giá (cốt lõi),KMeans,RobustScaler,5,7,0.9388169930212074
+Giá (cốt lõi),KMeans,RobustScaler,5,21,0.9600106284044108
+Giá (cốt lõi),KMeans,RobustScaler,5,99,0.6922085139490941
+Giá (cốt lõi),KMeans,RobustScaler,6,7,0.6418057172422714
+Giá (cốt lõi),KMeans,RobustScaler,6,21,0.6796168174560937
+Giá (cốt lõi),KMeans,RobustScaler,6,99,0.6555501062612392
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,2,7,1.0
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,2,21,1.0
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,2,99,1.0
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,3,7,0.6678270143759675
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,3,21,1.0
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,3,99,0.9150159744408946
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,4,7,0.932820830750155
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,4,21,0.9165637678602928
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,4,99,0.8487599153233446
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,5,7,0.8154579435555643
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,5,21,0.812754878695021
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,5,99,0.812754878695021
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,6,7,0.9148073022312373
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,6,21,0.9148073022312373
+Giá + CV Volume (độ nhạy),KMeans,StandardScaler,6,99,0.9148073022312373
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,2,7,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,2,21,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,2,99,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,3,7,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,3,21,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,3,99,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,4,7,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,4,21,0.6807761977709389
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,4,99,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,5,7,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,5,21,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,5,99,1.0
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,6,7,0.9568555983291015
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,6,21,0.9568555983291015
+Giá + CV Volume (độ nhạy),KMeans,RobustScaler,6,99,1.0
