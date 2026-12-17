@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from html import escape
-import runpy
 from pathlib import Path
+import time
+from typing import Any
 import streamlit as st
 
 from src.account_views import render_account_header_widget
+from src.ai.chat_bubble import render_floating_ai_bubble
 from src.auth import (
     AuthError,
     AuthService,
@@ -16,6 +18,7 @@ from src.auth import (
 )
 from src.auth_ui import render_liquid_auth
 from src.dashboard_ui import apply_dashboard_style, render_top_bar
+from src.data.cache import start_background_prewarm
 from src.i18n import t
 from src.preferences import PreferencesService
 
@@ -25,8 +28,26 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+start_background_prewarm()
 
 ROOT = Path(__file__).parent
+_COMPILED_PAGE_CACHE: dict[tuple[str, int], Any] = {}
+
+
+def _run_page_fast(path: Path) -> None:
+    """Execute a page script using mtime-cached compiled bytecode (skips re-reading & parsing on switches)."""
+    resolved = path.resolve()
+    mtime_ns = resolved.stat().st_mtime_ns
+    cache_key = (str(resolved), mtime_ns)
+    code_obj = _COMPILED_PAGE_CACHE.get(cache_key)
+    if code_obj is None:
+        source_text = resolved.read_text(encoding="utf-8")
+        code_obj = compile(source_text, str(resolved), "exec")
+        # Evict stale versions of this same file
+        for old_k in [k for k in _COMPILED_PAGE_CACHE if k[0] == str(resolved)]:
+            _COMPILED_PAGE_CACHE.pop(old_k, None)
+        _COMPILED_PAGE_CACHE[cache_key] = code_obj
+    exec(code_obj, {"__name__": "__main__", "__file__": str(resolved)})
 
 # (page_path, breadcrumb_group, material_icon, tooltip)
 NAV: dict[str, tuple[str, str, str, str]] = {
@@ -129,13 +150,17 @@ if st.session_state.auth_user and qp_code_top and qp_state_top and ":" in str(qp
         st.session_state["oauth_link_error"] = str(exc)
         st.rerun()
 
-# Enforce server-side session revocation ("Sign out other sessions")
+# Enforce server-side session revocation ("Sign out other sessions") — checked every 30s to keep switches instant
 if st.session_state.auth_user and st.session_state.get("auth_session_token"):
-    if not auth_service.is_session_valid(str(st.session_state.auth_session_token)):
-        st.session_state.auth_user = None
-        st.session_state.auth_session_token = ""
-        st.session_state.auth_error = "Phiên đăng nhập đã được thu hồi từ thiết bị khác."
-        st.rerun()
+    _now_mono = time.monotonic()
+    _last_chk = float(st.session_state.get("_session_checked_at", 0.0))
+    if (_now_mono - _last_chk) >= 30.0:
+        if not auth_service.is_session_valid(str(st.session_state.auth_session_token)):
+            st.session_state.auth_user = None
+            st.session_state.auth_session_token = ""
+            st.session_state.auth_error = "Phiên đăng nhập đã được thu hồi từ thiết bị khác."
+            st.rerun()
+        st.session_state["_session_checked_at"] = _now_mono
 
 
 # ==============================================================================
@@ -468,4 +493,7 @@ if st.session_state.get("oauth_link_notice"):
 if st.session_state.get("oauth_link_error"):
     st.error(st.session_state.pop("oauth_link_error"))
 
-runpy.run_path(str(ROOT / page_path), run_name="__main__")
+_run_page_fast(ROOT / page_path)
+
+# Floating HOSE AI Assistant quick-chat bubble on every workspace page (never on Login)
+render_floating_ai_bubble(current_user, active_page=active_label, lang=active_lang)

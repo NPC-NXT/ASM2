@@ -16,6 +16,7 @@ from src.market_data.normalizer import (
     normalize_data_status,
 )
 from src.market_data.provider import MarketDataProvider
+from src.market_data.vn_live import PUBLIC_VN_PROVIDERS
 from src.market_data.schedule import (
     DEFAULT_VN_HOLIDAYS,
     HORIZON_SECONDS,
@@ -35,6 +36,7 @@ __all__ = [
     "MarketDataCache",
     "MarketDataNormalizer",
     "MarketDataProvider",
+    "PUBLIC_VN_PROVIDERS",
     "RESTClientConfig",
     "RESTMarketDataClient",
     "RateLimiter",

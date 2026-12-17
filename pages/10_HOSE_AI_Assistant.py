@@ -7,12 +7,15 @@ import pandas as pd
 import streamlit as st
 
 from src.ai import (
+    AI_PROVIDER_PRESETS,
     AIConversationStore,
     DEFAULT_AI_DB,
     HOSEAIAssistantService,
     HOSEDataGateway,
     LLMClient,
+    clear_ai_config_from_env,
     load_ai_config,
+    save_ai_config_to_env,
 )
 from src.ai.assistant_service import SUGGESTED_PROMPTS
 from src.dashboard_ui import render_kpi_grid, render_page_header, render_section_heading
@@ -110,7 +113,10 @@ def _get_store() -> AIConversationStore:
 
 
 def _build_service() -> tuple[HOSEAIAssistantService, LLMClient]:
-    cfg = load_ai_config(_safe_secrets())
+    cfg = load_ai_config(
+        _safe_secrets(),
+        runtime_override=st.session_state.get("ai_runtime_config"),
+    )
     llm = LLMClient(cfg)
     gateway = HOSEDataGateway()
     return HOSEAIAssistantService(gateway=gateway, llm_client=llm), llm
@@ -207,6 +213,109 @@ with st.container(border=True):
             st.success(msg)
         else:
             st.warning(msg)
+
+# ── API Key Setup & Trusted Free-Tier Providers Panel ────────────────────────
+with st.expander(
+    tr(
+        "Cấu hình & tích hợp API AI (Google Gemini · Groq · OpenRouter · OpenAI)",
+        "Configure & Connect AI API (Google Gemini · Groq · OpenRouter · OpenAI)",
+        _lang,
+    ),
+    expanded=not cfg.is_configured,
+    icon=":material/vpn_key:",
+):
+    st.markdown(
+        tr(
+            "Chọn một nhà cung cấp AI uy tín bên dưới, tạo **API Key cá nhân miễn phí** (~30 giây, không cần thẻ tín dụng với Gemini/Groq/OpenRouter) rồi dán vào khung bên dưới để kích hoạt AI thật cho cả **Trang trợ lý** lẫn **Bong bóng chat nổi**:\n"
+            "- **Google Gemini (Khuyên dùng · Miễn phí):** Tạo key tại [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (`gemini-2.5-flash`)\n"
+            "- **Groq Cloud (Miễn phí · Siêu nhanh):** Tạo key tại [console.groq.com/keys](https://console.groq.com/keys) (`openai/gpt-oss-120b`)\n"
+            "- **OpenRouter (Nhiều model miễn phí `:free`):** Tạo key tại [openrouter.ai/keys](https://openrouter.ai/keys)\n"
+            "- **OpenAI (Chính hãng):** Tạo key tại [platform.openai.com/api-keys](https://platform.openai.com/api-keys) (`gpt-4o-mini`)",
+            "Pick a trusted AI provider below, generate your **personal free-tier API key** (~30s, no credit card needed for Gemini/Groq/OpenRouter), and paste it below to activate live LLM synthesis in both the **Assistant page** and **Floating Chat Bubble**:\n"
+            "- **Google Gemini (Recommended · Free tier):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (`gemini-2.5-flash`)\n"
+            "- **Groq Cloud (Free tier · Ultra-fast):** [console.groq.com/keys](https://console.groq.com/keys) (`openai/gpt-oss-120b`)\n"
+            "- **OpenRouter (`:free` models):** [openrouter.ai/keys](https://openrouter.ai/keys)\n"
+            "- **OpenAI (Official):** [platform.openai.com/api-keys](https://platform.openai.com/api-keys) (`gpt-4o-mini`)",
+            _lang,
+        )
+    )
+    prov_keys = list(AI_PROVIDER_PRESETS.keys())
+    cur_prov = cfg.provider if cfg.provider in prov_keys else "gemini"
+    sel_prov = st.selectbox(
+        tr("Nhà cung cấp API AI", "AI API Provider", _lang),
+        prov_keys,
+        index=prov_keys.index(cur_prov),
+        format_func=lambda k: AI_PROVIDER_PRESETS[k]["label_vi" if _lang == "vi" else "label_en"],
+        key="ai_cfg_provider_select",
+    )
+    preset = AI_PROVIDER_PRESETS[sel_prov]
+    st.caption(preset["free_tier_vi" if _lang == "vi" else "free_tier_en"])
+
+    with st.form("ai_api_key_setup_form"):
+        f1, f2 = st.columns([1.25, 1.0])
+        api_key_input = f1.text_input(
+            tr(f"Dán API Key ({preset['env_var']})", f"Paste API Key ({preset['env_var']})", _lang),
+            type="password",
+            placeholder=preset["key_hint"],
+            help=tr(
+                "Key chỉ lưu cục bộ trong file .env (đã nằm trong .gitignore) và được tự động che khỏi nhật ký.",
+                "Stored locally in gitignored .env only and automatically redacted from logs.",
+                _lang,
+            ),
+        )
+        model_opts = list(preset["models"])
+        default_m_idx = model_opts.index(cfg.model) if (cfg.provider == sel_prov and cfg.model in model_opts) else 0
+        sel_model = f2.selectbox(
+            tr("Mô hình (Model)", "Model", _lang),
+            model_opts,
+            index=default_m_idx,
+        )
+        b_save, b_clear = st.columns([1.6, 1.0])
+        save_clicked = b_save.form_submit_button(
+            tr("Lưu & Kiểm tra kết nối API", "Save & Verify API Key", _lang),
+            icon=":material/check_circle:",
+            type="primary",
+            width="stretch",
+        )
+        clear_clicked = b_clear.form_submit_button(
+            tr("Xóa API Key đang lưu", "Remove Saved Key", _lang),
+            icon=":material/delete:",
+            width="stretch",
+        )
+
+    if save_clicked:
+        if not api_key_input.strip():
+            st.error(tr("Vui lòng dán API Key trước khi lưu.", "Please paste an API key first.", _lang))
+        else:
+            try:
+                new_cfg = save_ai_config_to_env(
+                    provider=sel_prov,
+                    api_key=api_key_input.strip(),
+                    model=sel_model,
+                    base_url=preset["base_url"],
+                )
+                st.session_state["ai_runtime_config"] = {
+                    "provider": new_cfg.provider,
+                    "api_key": new_cfg.api_key,
+                    "model": new_cfg.model,
+                    "base_url": new_cfg.base_url,
+                }
+                with st.spinner(tr("Đang xác thực API Key trực tiếp...", "Verifying API key live...", _lang)):
+                    ok_v, msg_v = LLMClient(new_cfg).test_connection()
+                st.session_state["ai_probe_result"] = (ok_v, msg_v)
+                if ok_v:
+                    st.success(msg_v)
+                    st.rerun()
+                else:
+                    st.warning(msg_v)
+            except Exception as exc:
+                st.error(str(exc))
+    elif clear_clicked:
+        clear_ai_config_from_env()
+        st.session_state.pop("ai_runtime_config", None)
+        st.session_state.pop("ai_probe_result", None)
+        st.info(tr("Đã xóa API Key cục bộ. Hệ thống quay về chế độ Local Analytics nội bộ.", "Cleared local API key. Reverted to Local Analytics mode.", _lang))
+        st.rerun()
 
 render_kpi_grid(
     [

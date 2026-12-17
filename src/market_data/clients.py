@@ -19,6 +19,13 @@ from src.data.providers.ssi import SSIClient, SSIConfig, SSIDataError
 from src.logging_utils import get_logger
 from src.market_data.cache import redact_secrets
 from src.market_data.normalizer import MarketDataNormalizer
+from src.market_data.vn_live import (
+    PUBLIC_VN_PROVIDERS,
+    fetch_dnse_ohlcv,
+    fetch_ssi_iboard_batch,
+    fetch_ssi_iboard_quote,
+    fetch_vci_quotes,
+)
 
 logger = get_logger("hose_analytics.market_clients")
 
@@ -150,7 +157,38 @@ class RESTMarketDataClient:
 
     @property
     def is_configured(self) -> bool:
-        return bool(self.config and not _is_placeholder(self.config.api_key))
+        if not self.config:
+            return False
+        if self.config.provider in PUBLIC_VN_PROVIDERS:
+            return True
+        return not _is_placeholder(self.config.api_key)
+
+    @property
+    def is_public_live(self) -> bool:
+        return bool(self.config and self.config.provider in PUBLIC_VN_PROVIDERS)
+
+    @classmethod
+    def for_public_vn(
+        cls,
+        provider: str = "vn_live",
+        *,
+        transport: Callable = _default_transport,
+    ) -> "RESTMarketDataClient":
+        """Build a keyless live Vietnamese brokerage REST client (Vietcap VCI / SSI iBoard / DNSE)."""
+        prov = str(provider or "vn_live").strip().lower()
+        if prov not in PUBLIC_VN_PROVIDERS:
+            raise MarketClientError(f"Nguồn dữ liệu công khai không hỗ trợ: {provider}")
+        cfg = RESTClientConfig(
+            provider=prov,
+            api_key="PUBLIC_VN_LIVE",
+            api_secret="",
+            base_url="https://trading.vietcap.com.vn",
+            timeout_seconds=12.0,
+            max_calls_per_minute=60,
+            min_interval_seconds=0.15,
+            claims_realtime=True,
+        )
+        return cls(cfg, transport=transport)
 
     @classmethod
     def from_environment(
@@ -210,6 +248,28 @@ class RESTMarketDataClient:
         if not sym:
             raise MarketClientError("Mã cổ phiếu không được để trống.")
 
+        if self.config.provider in PUBLIC_VN_PROVIDERS:
+            self.rate_limiter.acquire()
+            try:
+                raw_df = fetch_dnse_ohlcv(
+                    sym,
+                    resolution="1D",
+                    date_from=date_from,
+                    date_to=date_to,
+                    transport=self._transport,
+                    timeout=self.config.timeout_seconds,
+                )
+            except RuntimeError as exc:
+                raise MarketClientError(str(exc)) from exc
+            norm_df, audit = self.normalizer.normalize_ohlcv(
+                raw_df,
+                source="DNSE EntradeX Chart API",
+                data_status="REAL_TIME",
+                is_live_verified=True,
+                market_mode="REAL_MARKET_DATA",
+            )
+            return norm_df, audit
+
         if self.config.provider == "ssi":
             client = self._ensure_ssi()
             self.rate_limiter.acquire()
@@ -252,6 +312,105 @@ class RESTMarketDataClient:
         )
         return norm_df, audit
 
+    def fetch_intraday_ohlcv(
+        self,
+        ticker: str,
+        *,
+        resolution: str = "1",
+        lookback_days: int = 3,
+    ) -> tuple[pd.DataFrame, dict[str, Any]]:
+        """Fetch live intraday (1m/5m/15m/1H) or daily (1D) OHLCV candles from DNSE EntradeX."""
+        sym = str(ticker).strip().upper()
+        if not sym:
+            raise MarketClientError("Mã cổ phiếu không được để trống.")
+        self.rate_limiter.acquire()
+        timeout = self.config.timeout_seconds if self.config else 12.0
+        try:
+            raw_df = fetch_dnse_ohlcv(
+                sym,
+                resolution=resolution,
+                lookback_days=lookback_days,
+                transport=self._transport,
+                timeout=timeout,
+            )
+        except RuntimeError as exc:
+            raise MarketClientError(str(exc)) from exc
+        norm_df, audit = self.normalizer.normalize_ohlcv(
+            raw_df,
+            source=f"DNSE EntradeX ({resolution})",
+            data_status="REAL_TIME",
+            is_live_verified=True,
+            market_mode="REAL_MARKET_DATA",
+        )
+        return norm_df, audit
+
+    def fetch_quotes_batch(self, tickers: Iterable[str]) -> list[dict[str, Any]]:
+        """Fetch live quotes for many HOSE tickers in one batch call (Vietcap VCI with SSI iBoard failover)."""
+        syms = list(dict.fromkeys(str(t).strip().upper() for t in tickers if str(t).strip()))
+        if not syms or not self.is_configured or self.config is None:
+            return []
+        prov = self.config.provider
+        if prov not in PUBLIC_VN_PROVIDERS:
+            return [self.fetch_quote(s) for s in syms]
+
+        self.rate_limiter.acquire()
+        raw_map: dict[str, dict[str, Any]] = {}
+        err_msgs: list[str] = []
+
+        if prov in ("vn_live", "vietcap"):
+            try:
+                raw_map = fetch_vci_quotes(syms, transport=self._transport, timeout=self.config.timeout_seconds)
+            except RuntimeError as exc:
+                err_msgs.append(str(exc))
+                if prov == "vietcap":
+                    raise MarketClientError(str(exc)) from exc
+
+        if prov == "ssi_iboard" or (prov == "vn_live" and len(raw_map) < max(1, len(syms) // 2)):
+            try:
+                ssi_map = fetch_ssi_iboard_batch(syms, transport=self._transport, timeout=self.config.timeout_seconds)
+                for k, v in ssi_map.items():
+                    raw_map.setdefault(k, v)
+            except RuntimeError as exc:
+                err_msgs.append(str(exc))
+                if not raw_map:
+                    raise MarketClientError("; ".join(err_msgs)) from exc
+
+        if prov == "dnse":
+            # Build latest quote from DNSE 1m candles for each requested ticker (typically 1-5 tickers)
+            for s in syms:
+                bars, _ = self.fetch_intraday_ohlcv(s, resolution="1", lookback_days=3)
+                if not bars.empty:
+                    last = bars.iloc[-1]
+                    raw_map[s] = {
+                        "ticker": s,
+                        "open_price": float(bars.iloc[0]["Open"]),
+                        "high_price": float(bars["High"].max()),
+                        "low_price": float(bars["Low"].min()),
+                        "close_price": float(last["Close"]),
+                        "last_price": float(last["Close"]),
+                        "ref_price": float(bars.iloc[0]["Open"]),
+                        "volume": float(bars["Volume"].sum()),
+                        "updated_at_utc": pd.Timestamp(last["Date"]).isoformat(),
+                        "data_status": "REAL_TIME",
+                        "source": "DNSE EntradeX Live",
+                    }
+
+        out: list[dict[str, Any]] = []
+        for s in syms:
+            rec = raw_map.get(s)
+            if rec is None:
+                continue
+            out.append(
+                self.normalizer.normalize_quote(
+                    rec,
+                    source=str(rec.get("source") or prov.upper()),
+                    data_status=str(rec.get("data_status") or "REAL_TIME"),
+                    is_live_verified=bool(self.config.claims_realtime),
+                    market_mode="REAL_MARKET_DATA",
+                )
+            )
+        return out
+
     def fetch_quote(self, ticker: str) -> dict[str, Any]:
         if not self.is_configured or self.config is None:
             raise MarketClientError("Chưa cấu hình API Key cho REST quote.")
@@ -259,7 +418,50 @@ class RESTMarketDataClient:
         if not sym:
             raise MarketClientError("Mã cổ phiếu không được để trống.")
 
+        if self.config.provider in PUBLIC_VN_PROVIDERS:
+            if self.config.provider == "ssi_iboard":
+                self.rate_limiter.acquire()
+                try:
+                    rec = fetch_ssi_iboard_quote(sym, transport=self._transport, timeout=self.config.timeout_seconds)
+                except RuntimeError as exc:
+                    raise MarketClientError(str(exc)) from exc
+                if not rec:
+                    return self.normalizer.unavailable_quote(sym, source="SSI iBoard Live")
+                return self.normalizer.normalize_quote(
+                    rec,
+                    source=str(rec.get("source") or "SSI iBoard Live"),
+                    data_status=str(rec.get("data_status") or "REAL_TIME"),
+                    is_live_verified=True,
+                    market_mode="REAL_MARKET_DATA",
+                )
+            batch = self.fetch_quotes_batch([sym])
+            if batch:
+                return batch[0]
+            return self.normalizer.unavailable_quote(sym, source=f"{self.config.provider.upper()} Live")
+
         headers = {"Accept": "application/json"}
+        if self.config.provider in PUBLIC_VN_PROVIDERS:
+            self.rate_limiter.acquire()
+            try:
+                raw_df = fetch_dnse_ohlcv(
+                    sym,
+                    resolution="1D",
+                    date_from=date_from,
+                    date_to=date_to,
+                    transport=self._transport,
+                    timeout=self.config.timeout_seconds,
+                )
+            except RuntimeError as exc:
+                raise MarketClientError(str(exc)) from exc
+            norm_df, audit = self.normalizer.normalize_ohlcv(
+                raw_df,
+                source="DNSE EntradeX Chart API",
+                data_status="REAL_TIME",
+                is_live_verified=True,
+                market_mode="REAL_MARKET_DATA",
+            )
+            return norm_df, audit
+
         if self.config.provider == "ssi":
             client = self._ensure_ssi()
             headers["Authorization"] = f"Bearer {client._access_token}"

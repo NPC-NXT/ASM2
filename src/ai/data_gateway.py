@@ -56,7 +56,9 @@ class HOSEDataGateway:
     def list_available_tickers(self) -> list[str]:
         try:
             if self.processed_path.resolve() == PROCESSED_PATH.resolve():
-                return get_active_universe_tickers()
+                from src.data.cache import get_active_universe_tickers_cached
+
+                return get_active_universe_tickers_cached(self.processed_path)
             return sorted(self._load_frame()["Ticker"].dropna().astype(str).unique().tolist())
         except Exception:
             return []
@@ -178,9 +180,28 @@ class HOSEDataGateway:
             for r in chart_df.itertuples(index=False)
         ]
 
+        live_quote: dict[str, Any] | None = None
+        try:
+            from src.market_data import DEFAULT_MARKET_CACHE_DB, MarketDataCache
+
+            if Path(DEFAULT_MARKET_CACHE_DB).exists():
+                q_live = MarketDataCache(DEFAULT_MARKET_CACHE_DB).get_quote(sym, market_mode="REAL_MARKET_DATA")
+                if q_live and q_live.get("is_supported") and q_live.get("last_price") and str(q_live.get("data_status")) == "REAL_TIME":
+                    live_quote = {
+                        "last_price_vnd": round(float(q_live["last_price"]), 0),
+                        "ref_price_vnd": round(float(q_live.get("ref_price") or q_live["last_price"]), 0),
+                        "change_pct": round(float(q_live.get("change_pct") or 0.0), 2),
+                        "volume": int(round(float(q_live.get("volume") or 0.0))),
+                        "source": str(q_live.get("source") or "Live API"),
+                        "updated_at_utc": str(q_live.get("updated_at_utc") or ""),
+                    }
+        except Exception:
+            live_quote = None
+
         return {
             "found": True,
             "ticker": sym,
+            "live_quote": live_quote,
             "sessions": int(len(tech)),
             "date_start": tech["Date"].min().strftime("%Y-%m-%d"),
             "date_end": tech["Date"].max().strftime("%Y-%m-%d"),

@@ -135,6 +135,10 @@ def apply_dashboard_style(theme: str = "light") -> None:
       0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
       50% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
     }
+    @keyframes svTopProgress {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
@@ -155,6 +159,21 @@ def apply_dashboard_style(theme: str = "light") -> None:
     .stElementContainer[data-stale="true"] {
       opacity: 1 !important;
       transition: none !important;
+    }
+
+    /* Sleek 3px top progress bar during page transitions (instant click feedback, no screen blur) */
+    [data-testid="stAppViewContainer"]:has([data-testid="stMain"] [data-stale="true"])::before {
+      content: "";
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      z-index: 1000001;
+      pointer-events: none;
+      background: linear-gradient(90deg, rgba(241, 90, 41, 0.12) 0%, #FF6D3F 35%, #F15A29 55%, rgba(241, 90, 41, 0.12) 100%);
+      background-size: 200% 100%;
+      animation: svTopProgress 1.1s linear infinite;
     }
 
     /* Compact icon-only Light/Dark toggle button in top bar */
@@ -182,6 +201,47 @@ def apply_dashboard_style(theme: str = "light") -> None:
     .st-key-workspace_theme_toggle button [data-testid="stIconMaterial"] {
       font-size: 20px !important;
       margin: 0 !important;
+    }
+
+    /* Floating Bottom-Right HOSE AI Chat Bubble */
+    .st-key-hose_ai_fab_btn {
+      position: fixed !important;
+      right: 26px !important;
+      bottom: 26px !important;
+      width: auto !important;
+      z-index: 9999 !important;
+      margin: 0 !important;
+    }
+    .st-key-hose_ai_fab_btn button {
+      width: 56px !important;
+      min-width: 56px !important;
+      max-width: 56px !important;
+      height: 56px !important;
+      min-height: 56px !important;
+      padding: 0 !important;
+      border-radius: 999px !important;
+      background: linear-gradient(135deg, #FF6D3F 0%, #F14B24 55%, #D43418 100%) !important;
+      color: #FFFFFF !important;
+      border: 2px solid rgba(255, 255, 255, 0.32) !important;
+      box-shadow: 0 12px 28px -6px rgba(241, 90, 41, 0.56), 0 4px 12px rgba(15, 23, 42, 0.18) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      transition: transform 0.2s var(--sv-ease), box-shadow 0.2s ease !important;
+    }
+    .st-key-hose_ai_fab_btn button:hover {
+      transform: translateY(-3px) scale(1.07) !important;
+      box-shadow: 0 16px 34px -6px rgba(241, 90, 41, 0.68), 0 6px 16px rgba(15, 23, 42, 0.24) !important;
+    }
+    .st-key-hose_ai_fab_btn button > div {
+      gap: 0 !important;
+      justify-content: center !important;
+      align-items: center !important;
+    }
+    .st-key-hose_ai_fab_btn button [data-testid="stIconMaterial"] {
+      font-size: 25px !important;
+      margin: 0 !important;
+      color: #FFFFFF !important;
     }
 
     [data-testid="stAppViewContainer"] {

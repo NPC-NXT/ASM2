@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import time
 from typing import Any
 
 import numpy as np
@@ -48,13 +49,25 @@ def _safe_secrets():
         return None
 
 
-def _build_provider() -> MarketDataProvider:
+@st.cache_resource
+def _get_simulator_store() -> SimulatorStore:
+    return SimulatorStore(DEFAULT_SIMULATOR_DB)
+
+
+@st.cache_resource
+def _get_market_cache() -> MarketDataCache:
+    return MarketDataCache(DEFAULT_MARKET_CACHE_DB)
+
+
+def _build_provider(provider_code: str = "vn_live") -> MarketDataProvider:
     sec = _safe_secrets()
-    rest = RESTMarketDataClient.from_environment("ssi", secrets_mapping=sec)
-    if not rest.is_configured:
-        vs = RESTMarketDataClient.from_environment("vietstock", secrets_mapping=sec)
-        if vs.is_configured:
-            rest = vs
+    code = str(provider_code or "vn_live").strip().lower()
+    if code in ("ssi", "vietstock"):
+        rest = RESTMarketDataClient.from_environment(code, secrets_mapping=sec)
+        if not rest.is_configured:
+            rest = RESTMarketDataClient.for_public_vn("vn_live")
+    else:
+        rest = RESTMarketDataClient.for_public_vn(code)
     ws_url = ""
     token = ""
     if rest.is_configured and rest.config is not None:
@@ -65,22 +78,32 @@ def _build_provider() -> MarketDataProvider:
     return MarketDataProvider(
         rest_client=rest,
         stream_client=stream,
-        cache=MarketDataCache(DEFAULT_MARKET_CACHE_DB),
+        cache=_get_market_cache(),
     )
 
 
-def _format_bar_labels(dates: pd.Series) -> list[str]:
-    """Build compact unique category labels (YYYY-MM-DD or HH:MM:SS) so historical + 2s bars never leave calendar gaps."""
-    parsed = pd.to_datetime(dates, errors="coerce")
+def _format_bar_labels(dates: pd.Series, *, tz_name: str = "Asia/Ho_Chi_Minh") -> list[str]:
+    """Build compact unique category labels (MM-DD or HH:MM) in local Vietnam timezone."""
+    from zoneinfo import ZoneInfo
+
+    parsed = pd.to_datetime(dates, errors="coerce", utc=True)
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = ZoneInfo("Asia/Ho_Chi_Minh")
     labels: list[str] = []
     seen: dict[str, int] = {}
     for ts in parsed:
         if pd.isna(ts):
             base = "N/A"
-        elif ts.hour == 0 and ts.minute == 0 and ts.second == 0:
-            base = ts.strftime("%m-%d")
         else:
-            base = ts.strftime("%H:%M:%S")
+            local_ts = ts.tz_convert(tz)
+            if local_ts.hour == 0 and local_ts.minute == 0 and local_ts.second == 0:
+                base = local_ts.strftime("%m-%d")
+            elif local_ts.second == 0:
+                base = local_ts.strftime("%d/%m %H:%M")
+            else:
+                base = local_ts.strftime("%H:%M:%S")
         cnt = seen.get(base, 0) + 1
         seen[base] = cnt
         labels.append(base if cnt == 1 else f"{base} #{cnt}")
@@ -153,14 +176,18 @@ render_page_header(
     t("sim.sub", lang),
 )
 
-store = SimulatorStore(DEFAULT_SIMULATOR_DB)
+store = _get_simulator_store()
 user_svc = UserAccountService(store)
 acct_svc = PaperAccountService(store)
 rules = PredictionRules(reward_rate=0.85, draw_threshold_pct=0.0, min_stake_usd=10.0, max_stake_usd=5_000.0)
 pred_svc = PredictionService(store, rules=rules)
 settle_svc = SettlementService(store)
 history_repo = TradingHistoryRepository(store)
-provider = _build_provider()
+
+st.session_state.setdefault("sim_api_provider_code", "vn_live")
+st.session_state.setdefault("sim_real_auto_refresh", True)
+st.session_state.setdefault("sim_real_resolution", "1")
+provider = _build_provider(st.session_state["sim_api_provider_code"])
 
 # Strict per-user account binding (no cross-user access)
 current_profile = user_svc.resolve_auth_user(st.session_state.get("auth_user"))
@@ -174,8 +201,7 @@ account = acct_svc.get_account(uid, min_stake_usd=rules.min_stake_usd)
 
 st.session_state.setdefault("sim_active_tab_id", "market")
 st.session_state.setdefault("sim_selected_ticker", "FPT" if "FPT" in RESEARCH_TICKERS else RESEARCH_TICKERS[0])
-default_market_mode = "REAL_MARKET_DATA" if provider.rest_client.is_configured else "SIMULATED_MARKET"
-st.session_state.setdefault("sim_market_mode_code", default_market_mode)
+st.session_state.setdefault("sim_market_mode_code", "REAL_MARKET_DATA")
 st.session_state.setdefault("sim_auto_stream", True)
 st.session_state.setdefault("sim_last_settled", [])
 
@@ -188,8 +214,15 @@ mode_labels = {
 inv_mode_labels = {v: k for k, v in mode_labels.items()}
 cur_mode_label = inv_mode_labels.get(st.session_state["sim_market_mode_code"], "REAL MARKET DATA")
 
+provider_options = {
+    "vn_live": "Auto Live · Vietcap (VCI) + DNSE + SSI",
+    "vietcap": "Vietcap Securities (VCI PriceBoard)",
+    "ssi_iboard": "SSI Securities (iBoard Live)",
+    "dnse": "DNSE Securities (EntradeX Chart)",
+}
+
 with st.container(border=True):
-    m1, m2, m3 = st.columns([1.45, 1.35, 1.05], vertical_alignment="bottom")
+    m1, m2, m3 = st.columns([1.35, 1.4, 1.25], vertical_alignment="bottom")
     chosen_mode_label = (
         m1.segmented_control(
             tr("Chế độ nguồn dữ liệu thị trường", "Market data source mode", lang),
@@ -208,49 +241,52 @@ with st.container(border=True):
         st.caption(f"{tr('Lịch sàn HOSE (UTC+7)', 'HOSE Schedule (UTC+7)', lang)}: **{session_lbl}**")
         if market_mode == "SIMULATED_MARKET":
             api_desc = tr(
-                "Động cơ nến giả lập trực tiếp: tự nhảy giá mỗi 2 giây để quan sát thắng/thua ngay.",
-                "Live Simulated Candle Engine: streams price ticks every 2 seconds for real-time WIN/LOSS practice.",
+                "Động cơ nến giả lập trực tiếp: tự nhảy giá mỗi 2 giây để thực hành 24/7.",
+                "Live Simulated Candle Engine: streams price ticks every 2 seconds for 24/7 practice.",
                 lang,
             )
-        elif provider.rest_client.is_configured and provider.rest_client.config:
-            api_desc = tr(
-                f"REST API: {provider.rest_client.config.provider.upper()} (Đã cấu hình)",
-                f"REST API: {provider.rest_client.config.provider.upper()} (Configured)",
-                lang,
-            )
+            st.caption(api_desc)
         else:
-            api_desc = tr(
-                "REST API: Chưa có API Key — đang hiển thị tham chiếu lịch sử (HISTORICAL)",
-                "REST API: No API Key — showing historical reference snapshots (HISTORICAL)",
-                lang,
+            prov_keys = list(provider_options.keys())
+            cur_prov = st.session_state.get("sim_api_provider_code", "vn_live")
+            if cur_prov not in prov_keys:
+                cur_prov = "vn_live"
+            chosen_prov = st.selectbox(
+                tr("Nguồn API chứng khoán Real-Time", "Live Stock API Provider", lang),
+                prov_keys,
+                index=prov_keys.index(cur_prov),
+                format_func=lambda k: provider_options[k],
+                key="sim_api_provider_select",
             )
-        st.caption(api_desc)
+            if chosen_prov != st.session_state.get("sim_api_provider_code"):
+                st.session_state["sim_api_provider_code"] = chosen_prov
+                provider = _build_provider(chosen_prov)
+                st.session_state.pop("sim_last_live_sync_key", None)
 
     with m3:
         if market_mode == "REAL_MARKET_DATA":
-            if not provider.rest_client.is_configured:
-                if st.button(
-                    tr("Bật SIMULATED MARKET (Biểu đồ chạy)", "Switch to SIMULATED MARKET (Live Chart)", lang),
-                    icon=":material/play_circle:",
-                    type="primary",
-                    width="stretch",
-                    key="sim_quick_switch_sim",
-                ):
-                    st.session_state["sim_market_mode_code"] = "SIMULATED_MARKET"
-                    st.rerun()
-            else:
-                if st.button(
-                    tr("Đồng bộ mã đang chọn", "Sync active ticker", lang),
-                    icon=":material/sync:",
-                    width="stretch",
-                    key="sim_sync_rest_btn",
-                ):
-                    sel = st.session_state.get("sim_selected_ticker", "FPT")
-                    try:
-                        q = provider.sync_ticker_from_rest(sel)
-                        st.success(f"Synced {sel} ({q['data_status']}).")
-                    except MarketClientError as exc:
-                        st.warning(str(exc))
+            st.toggle(
+                tr("Tự động cập nhật Live (8s)", "Auto-refresh Live (8s)", lang),
+                key="sim_real_auto_refresh",
+            )
+            if st.button(
+                tr("Đồng bộ bảng giá 43 mã Live", "Sync all 43 HOSE tickers Live", lang),
+                icon=":material/sync:",
+                type="primary",
+                width="stretch",
+                key="sim_sync_board_btn",
+            ):
+                try:
+                    n_synced = provider.sync_board_from_rest()
+                    st.success(
+                        tr(
+                            f"Đã đồng bộ giá thật thời gian thực cho {n_synced} mã HOSE.",
+                            f"Synced live real-time prices for {n_synced} HOSE tickers.",
+                            lang,
+                        )
+                    )
+                except MarketClientError as exc:
+                    st.warning(str(exc))
         else:
             stream_on = st.toggle(
                 tr("Tự động chạy nến (2s/tick)", "Auto-stream ticks (2s)", lang),
@@ -457,7 +493,8 @@ if st.session_state["sim_active_tab_id"] == "market":
 
     with left_mkt:
         with st.container(border=True):
-            selected_ticker = st.selectbox(
+            sel_c1, sel_c2 = st.columns([1.35, 1.15], vertical_alignment="bottom")
+            selected_ticker = sel_c1.selectbox(
                 tr("Chọn cổ phiếu theo dõi", "Select ticker to watch", lang),
                 tickers_avail,
                 index=default_idx,
@@ -465,13 +502,75 @@ if st.session_state["sim_active_tab_id"] == "market":
             )
             st.session_state["sim_selected_ticker"] = selected_ticker
 
-            is_live_stream = market_mode == "SIMULATED_MARKET" and bool(st.session_state.get("sim_auto_stream", True))
-            stream_interval = timedelta(seconds=2) if is_live_stream else None
+            res_map = (
+                {"1 phút": ("1", 3), "5 phút": ("5", 5), "15 phút": ("15", 10), "1 ngày": ("1D", 120)}
+                if lang == "vi"
+                else {"1m": ("1", 3), "5m": ("5", 5), "15m": ("15", 10), "1D": ("1D", 120)}
+            )
+            res_labels = list(res_map.keys())
+            if market_mode == "REAL_MARKET_DATA":
+                chosen_res_lbl = (
+                    sel_c2.segmented_control(
+                        tr("Khung nến Live (DNSE)", "Live Candle Interval", lang),
+                        res_labels,
+                        default=res_labels[0],
+                        selection_mode="single",
+                        key=f"sim_res_ctrl_{lang}",
+                    )
+                    or res_labels[0]
+                )
+                active_res_code, active_lookback = res_map[chosen_res_lbl]
+            else:
+                active_res_code, active_lookback = "1", 3
+
+            is_sim_stream = market_mode == "SIMULATED_MARKET" and bool(st.session_state.get("sim_auto_stream", True))
+            is_real_stream = market_mode == "REAL_MARKET_DATA" and bool(st.session_state.get("sim_real_auto_refresh", True))
+            stream_interval = (
+                timedelta(seconds=2)
+                if is_sim_stream
+                else (timedelta(seconds=8) if is_real_stream else None)
+            )
 
             @st.fragment(run_every=stream_interval)
             def _live_market_chart_panel() -> None:
-                if is_live_stream:
+                live_sync_err = ""
+                if is_sim_stream:
                     provider.step_simulated_market(tickers=[selected_ticker], volatility=0.0055)
+                elif market_mode == "REAL_MARKET_DATA":
+                    sync_sig = f"{selected_ticker}:{active_res_code}:{st.session_state.get('sim_api_provider_code', 'vn_live')}"
+                    now_m = time.monotonic()
+                    need_replace = st.session_state.get("sim_last_live_sync_key") != sync_sig
+                    last_bars_at = float(st.session_state.get("sim_last_bars_fetch_at", 0.0))
+                    need_bars = need_replace or ((now_m - last_bars_at) >= 45.0)
+                    if need_replace or is_real_stream:
+                        try:
+                            if need_replace:
+                                with st.spinner(
+                                    tr(
+                                        f"Đang đồng bộ giá trực tiếp {selected_ticker}...",
+                                        f"Syncing live quote for {selected_ticker}...",
+                                        lang,
+                                    )
+                                ):
+                                    provider.sync_ticker_from_rest(
+                                        selected_ticker,
+                                        resolution=active_res_code if need_bars else None,
+                                        lookback_days=active_lookback,
+                                        replace_bars=True,
+                                    )
+                            else:
+                                provider.sync_ticker_from_rest(
+                                    selected_ticker,
+                                    resolution=active_res_code if need_bars else None,
+                                    lookback_days=active_lookback,
+                                    replace_bars=False,
+                                )
+                            st.session_state["sim_last_live_sync_key"] = sync_sig
+                            if need_bars:
+                                st.session_state["sim_last_bars_fetch_at"] = now_m
+                        except MarketClientError as exc:
+                            live_sync_err = str(exc)
+
                 newly_settled = settle_svc.settle_due_predictions(provider, user_id=uid, now=datetime.now(timezone.utc))
                 if newly_settled:
                     prev_settled = list(st.session_state.get("sim_last_settled") or [])
@@ -480,8 +579,11 @@ if st.session_state["sim_active_tab_id"] == "market":
                         x for x in prev_settled if int(x.get("prediction_id", -1)) not in seen_ids
                     ]
                     st.session_state["sim_last_settled"] = merged_settled[:5]
-                    if is_live_stream and any(str(x.get("status")) in ("WIN", "LOSS", "DRAW") for x in newly_settled):
+                    if (is_sim_stream or is_real_stream) and any(str(x.get("status")) in ("WIN", "LOSS", "DRAW") for x in newly_settled):
                         st.rerun()
+
+                if live_sync_err:
+                    st.caption(f":material/cloud_off: {live_sync_err}")
 
                 recent_settled = st.session_state.get("sim_last_settled") or []
                 if recent_settled:
@@ -490,7 +592,7 @@ if st.session_state["sim_active_tab_id"] == "market":
                 live_acct = acct_svc.get_account(uid, min_stake_usd=rules.min_stake_usd)
                 live_bal = format_display_money(live_acct["cash_balance_usd"], base_currency="USD", display_currency=disp_cur, fx=fx)
                 q_row_live = provider.cache.get_quote(selected_ticker, market_mode=market_mode)
-                bars_df = provider.cache.get_bars(selected_ticker, market_mode=market_mode, limit=45)
+                bars_df = provider.cache.get_bars(selected_ticker, market_mode=market_mode, limit=60)
 
                 if not q_row_live or not bool(q_row_live.get("is_supported")) or q_row_live.get("last_price") is None:
                     st.warning(
@@ -509,12 +611,20 @@ if st.session_state["sim_active_tab_id"] == "market":
                 q_high = float(q_row_live.get("high_price") or q_last)
                 q_low = float(q_row_live.get("low_price") or q_last)
                 q_vol = int(round(float(q_row_live.get("volume") or 0.0)))
-                stream_tag = (
-                    f'<span style="background:#DCFCE7;color:#0F7B4D;padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.72rem;">LIVE STREAM (SIM)</span>'
-                    if is_live_stream
-                    else f'<span style="background:#F1F5F9;color:#475569;padding:2px 8px;border-radius:999px;font-weight:600;font-size:0.72rem;">{q_row_live.get("data_status", "HISTORICAL")}</span>'
+                q_src = str(q_row_live.get("source") or "")
+                q_upd_disp = format_timestamp_display(
+                    q_row_live.get("updated_at_utc"),
+                    tz_name=tz_name,
+                    date_format=date_fmt,
+                    with_time=True,
                 )
-                px_color = "#0F7B4D" if q_chg > 0 else ("#DC2626" if q_chg < 0 else "#CA8A04")
+                if is_sim_stream:
+                    stream_tag = '<span style="background:rgba(16,185,129,0.18);color:#10B981;padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.72rem;">LIVE STREAM (SIM)</span>'
+                elif market_mode == "REAL_MARKET_DATA" and str(q_row_live.get("data_status")) == "REAL_TIME":
+                    stream_tag = f'<span style="background:rgba(16,185,129,0.18);color:#10B981;padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.72rem;">LIVE · {q_src}</span>'
+                else:
+                    stream_tag = f'<span style="background:rgba(100,116,139,0.18);color:var(--sv-muted);padding:2px 8px;border-radius:999px;font-weight:600;font-size:0.72rem;">{q_row_live.get("data_status", "HISTORICAL")}</span>'
+                px_color = "#10B981" if q_chg > 0 else ("#EF4444" if q_chg < 0 else "#EAB308")
                 st.html(f"""
                 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--sv-soft);border:1px solid var(--sv-border);color:var(--sv-ink);border-radius:12px;padding:0.65rem 0.9rem;margin-bottom:0.75rem;font-size:0.82rem;">
                   <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
@@ -526,8 +636,8 @@ if st.session_state["sim_active_tab_id"] == "market":
                     <span><b>{tr('Sàn', 'Floor', lang)}:</b> {float(q_row_live.get('floor_price') or 0):,.0f}</span>
                     <span><b>{tr('KLGD', 'Vol', lang)}:</b> {q_vol:,}</span>
                   </div>
-                  <div style="font-weight:650;color:var(--sv-ink);">
-                    {tr('Số dư', 'Balance', lang)}: {live_bal} · {live_acct['wins']}W/{live_acct['losses']}L
+                  <div style="font-weight:650;color:var(--sv-ink);font-size:0.78rem;">
+                    {q_upd_disp} · {tr('Số dư', 'Balance', lang)}: {live_bal} · {live_acct['wins']}W/{live_acct['losses']}L
                   </div>
                 </div>
                 """)
@@ -536,8 +646,8 @@ if st.session_state["sim_active_tab_id"] == "market":
                 open_sym = open_all[open_all["ticker"].astype(str).eq(selected_ticker)] if not open_all.empty else open_all
 
                 if not bars_df.empty:
-                    plot_bars = bars_df.tail(45).reset_index(drop=True)
-                    x_labels = _format_bar_labels(plot_bars["Date"])
+                    plot_bars = bars_df.tail(55).reset_index(drop=True)
+                    x_labels = _format_bar_labels(plot_bars["Date"], tz_name=tz_name)
                     hlines: list[dict[str, Any]] = [
                         {
                             "y": q_last,
@@ -1080,10 +1190,50 @@ else:
         c1, c2, c3 = st.columns(3)
         c1.metric(
             "REST API Provider",
-            provider.rest_client.config.provider.upper() if provider.rest_client.is_configured and provider.rest_client.config else tr("Chưa cấu hình", "Not configured", lang),
+            provider_options.get(
+                provider.rest_client.config.provider,
+                provider.rest_client.config.provider.upper(),
+            )
+            if provider.rest_client.is_configured and provider.rest_client.config
+            else tr("Chưa cấu hình", "Not configured", lang),
         )
-        c2.metric("WebSocket Stream", provider.stream_client.status)
+        c2.metric(
+            tr("Trạng thái nguồn Live", "Live Feed Status", lang),
+            "CONNECTED · LIVE" if provider.rest_client.is_configured else "DISCONNECTED",
+        )
         c3.metric(tr("Research Data (43 mã)", "Research Data (43 tickers)", lang), tr("Độc lập · Chỉ đọc", "Isolated · Read-only", lang))
+
+        st.space("small")
+        st.markdown(
+            tr(
+                "**Các nguồn API chứng khoán Việt Nam chính thống đã tích hợp (không cần trả phí):**\n"
+                "- **Vietcap Securities (VCI)** — `trading.vietcap.com.vn/api/price/symbols/getList`: Bảng giá khớp lệnh HOSE thời gian thực (đồng bộ 43 mã trong 1 request).\n"
+                "- **DNSE Securities (EntradeX)** — `services.entrade.com.vn/chart-api/v2/ohlcs/stock`: Nến OHLCV thời gian thực theo khung 1 phút, 5 phút, 15 phút và 1 ngày.\n"
+                "- **SSI Securities (iBoard)** — `iboard-query.ssi.com.vn/stock`: Bảng giá iBoard HOSE trực tuyến làm nguồn dự phòng tự động (failover).",
+                "**Integrated Official Vietnamese Brokerage Live APIs (Keyless, Read-Only):**\n"
+                "- **Vietcap Securities (VCI)** — `trading.vietcap.com.vn/api/price/symbols/getList`: Real-time HOSE matched price board (batch-syncs all 43 tickers in 1 call).\n"
+                "- **DNSE Securities (EntradeX)** — `services.entrade.com.vn/chart-api/v2/ohlcs/stock`: Live 1m / 5m / 15m / 1D intraday OHLCV candlesticks.\n"
+                "- **SSI Securities (iBoard)** — `iboard-query.ssi.com.vn/stock`: Official SSI iBoard live feed used for direct queries and automatic failover.",
+                lang,
+            )
+        )
+        if st.button(
+            tr("Kiểm tra kết nối trực tiếp (FPT)", "Test Live API Connection (FPT)", lang),
+            icon=":material/network_check:",
+            type="primary",
+            key="sim_test_live_api_btn",
+        ):
+            try:
+                q_test = provider.sync_ticker_from_rest("FPT", resolution="1", lookback_days=3)
+                st.success(
+                    tr(
+                        f"Kết nối thành công! FPT: **{q_test['last_price']:,.0f} đ** · Nguồn: {q_test['source']} · Trạng thái: `{q_test['data_status']}`",
+                        f"Connected! FPT: **{q_test['last_price']:,.0f} VND** · Source: {q_test['source']} · Status: `{q_test['data_status']}`",
+                        lang,
+                    )
+                )
+            except MarketClientError as exc:
+                st.error(str(exc))
 
     st.space("small")
     with st.container(border=True):

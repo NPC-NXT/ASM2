@@ -20,12 +20,6 @@ from src.models.clustering import (
     run_interactive_clustering,
     save_run,
 )
-from src.reporting.experiment_report import (
-    build_clustering_chart_png_bytes,
-    build_clustering_markdown_report,
-    build_clustering_pdf_bytes,
-    write_experiment_report,
-)
 
 ARTIFACT_DIR = PROJECT_ROOT / "artifacts" / "clustering"
 ANALYSIS_DIR = PROJECT_ROOT / "data" / "analysis"
@@ -464,9 +458,28 @@ with st.container(border=True):
         width="stretch",
         key="cls_dl_csv",
     )
+    def _lazy_pdf() -> bytes:
+        from src.reporting.experiment_report import build_clustering_pdf_bytes
+
+        return build_clustering_pdf_bytes(result, language=lang)
+
+    def _lazy_png() -> bytes:
+        from src.reporting.experiment_report import build_clustering_chart_png_bytes
+
+        return build_clustering_chart_png_bytes(
+            result,
+            chart_kind=_png_kind,
+            highlight_item=highlight_item,
+        )
+
+    def _lazy_md() -> bytes:
+        from src.reporting.experiment_report import build_clustering_markdown_report
+
+        return build_clustering_markdown_report(result, language=lang).encode("utf-8")
+
     ex2.download_button(
         "Xuất báo cáo PDF" if lang == "vi" else "Export PDF report",
-        lambda: build_clustering_pdf_bytes(result, language=lang),
+        _lazy_pdf,
         file_name="hose_clustering_report.pdf",
         mime="application/pdf",
         icon=":material/picture_as_pdf:",
@@ -476,11 +489,7 @@ with st.container(border=True):
     _png_kind = "ret_vol" if chart_mode == chart_modes[1] else "pca"
     ex3.download_button(
         "Tải hình biểu đồ PNG" if lang == "vi" else "Download PNG chart",
-        lambda: build_clustering_chart_png_bytes(
-            result,
-            chart_kind=_png_kind,
-            highlight_item=highlight_item,
-        ),
+        _lazy_png,
         file_name="hose_clustering_chart.png",
         mime="image/png",
         icon=":material/image:",
@@ -489,7 +498,7 @@ with st.container(border=True):
     )
     ex4.download_button(
         "Xuất giải thích (.md)" if lang == "vi" else "Export explanation (.md)",
-        lambda: build_clustering_markdown_report(result, language=lang).encode("utf-8"),
+        _lazy_md,
         file_name="hose_clustering_explanation.md",
         mime="text/markdown",
         icon=":material/description:",
@@ -522,6 +531,8 @@ if bench_exp.open:
                 save_run(run, features, ARTIFACT_DIR)
                 ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
                 sensitivity.to_csv(ANALYSIS_DIR / "features_sensitivity.csv", index=False, encoding="utf-8-sig")
+                from src.reporting.experiment_report import write_experiment_report
+
                 write_experiment_report(features, run, diagnostics, REPORT_DIR, sensitivity=sensitivity)
                 clear_data_caches()
                 st.success(

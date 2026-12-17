@@ -193,10 +193,23 @@ class HOSEAIAssistantService:
             else ""
         )
 
+        lq = info.get("live_quote")
+        live_line_en = (
+            f"- **Live Real-Time Quote:** **{lq['last_price_vnd']:,.0f} VND** (`{lq['change_pct']:+.2f}%` vs Ref `{lq['ref_price_vnd']:,.0f} VND` · Vol `{lq['volume']:,}` · Source `{lq['source']}`).\n"
+            if isinstance(lq, dict)
+            else ""
+        )
+        live_line_vi = (
+            f"- **Giá khớp Live Real-Time:** **{lq['last_price_vnd']:,.0f} đ** (`{lq['change_pct']:+.2f}%` so với TC `{lq['ref_price_vnd']:,.0f} đ` · KL `{lq['volume']:,}` · Nguồn `{lq['source']}`).\n"
+            if isinstance(lq, dict)
+            else ""
+        )
+
         if lang == "en":
             body = (
                 f"### Stock Analysis Report: **{sym}**\n\n"
                 f"**1. Overview**\n- Ticker `{sym}` · `{info['sessions']}` valid sessions from `{info['date_start']}` to `{info['date_end']}`.\n"
+                f"{live_line_en}"
                 f"- Latest Close: **{info['close_vnd']:,.0f} VND** (`{info['day_chg_pct']:+.2f}%` vs Ref `{info['ref_vnd']:,.0f} VND` · Floor/Ceil: `{info['floor_vnd']:,.0f}` / `{info['ceiling_vnd']:,.0f}`).\n\n"
                 f"**2. Price Action & Trend**\n- Period Return: **{info['total_return_pct']:+.2f}%** · 52W Range: `{info['low_52w_vnd']:,.0f}` – `{info['high_52w_vnd']:,.0f} VND`.\n- MA20: `{ma20_txt}` · MA50: `{ma50_txt}`.\n\n"
                 f"**3. Trading Volume & Liquidity**\n- Latest Volume: **{info['last_volume']:,}** (`{info['vol_ratio_20']:.2f}x` 20D avg) · Avg Turnover: **{info['avg_turnover_bn']:,.2f} Bn VND/session**.\n\n"
@@ -211,6 +224,7 @@ class HOSEAIAssistantService:
                 f"{beginner_box}\n"
                 f"**1. Tổng quan cổ phiếu**\n"
                 f"- Mã **{sym}** có `{info['sessions']}` phiên dữ liệu trong giai đoạn `{info['date_start']}` → `{info['date_end']}`.\n"
+                f"{live_line_vi}"
                 f"- Giá đóng cửa gần nhất: **{info['close_vnd']:,.0f} đ** ({info['session_status']}, `{info['day_chg_pct']:+.2f}%` so với tham chiếu `{info['ref_vnd']:,.0f} đ`; Trần/Sàn: `{info['ceiling_vnd']:,.0f}` / `{info['floor_vnd']:,.0f}` đ).\n\n"
                 f"**2. Diễn biến giá & Xu hướng**\n"
                 f"- Tổng lợi suất giai đoạn: **{info['total_return_pct']:+.2f}%** · Biên độ 52 tuần: `{info['low_52w_vnd']:,.0f} đ` – `{info['high_52w_vnd']:,.0f} đ`.\n"

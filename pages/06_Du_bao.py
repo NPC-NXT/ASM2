@@ -4,8 +4,6 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from sklearn.decomposition import PCA
-from sklearn.preprocessing import RobustScaler, StandardScaler
 import streamlit as st
 
 from src.dashboard_ui import (
@@ -80,23 +78,11 @@ render_page_header(
 
 try:
     raw = load_processed_cached()
-    board_df = build_market_board_snapshot_cached()
 except (FileNotFoundError, ValueError, OSError) as exc:
     render_empty_panel(tr("Chưa có dữ liệu cổ phiếu", "Stock data unavailable", _lang), str(exc))
     st.stop()
 
-raw["Date"] = pd.to_datetime(raw["Date"], errors="coerce")
-raw["Ticker"] = raw["Ticker"].astype("string").str.strip().str.upper()
 tickers = sorted(raw["Ticker"].dropna().astype(str).unique())
-
-cluster_ready = all(p.exists() for p in (FP, LP, PP)) or len(tickers) >= 4
-features = labels = profiles = None
-live_diagnostics: dict = {}
-if cluster_ready:
-    try:
-        features, labels, profiles, live_diagnostics = _load_clustering_data()
-    except Exception:
-        cluster_ready = False
 
 tab_lookup, tab_board, tab_cluster = st.tabs(
     [
@@ -370,21 +356,25 @@ if tab_lookup.open:
 # ==============================================================================
 if tab_board.open:
     with tab_board:
+        board_df = build_market_board_snapshot_cached()
         if board_df.empty:
             render_empty_panel(tr("Chưa tạo được bảng giá", "Unable to build board", _lang), tr("Dữ liệu không đủ các cột OHLCV.", "Missing required OHLCV columns.", _lang))
         else:
             board_view = board_df.copy()
-            if cluster_ready and labels is not None and not labels.empty:
-                # Attach default KMeans k=3 StandardScaler cluster if available
-                default_labs = labels[
-                    labels["Algorithm"].eq("KMeans")
-                    & labels["Scaler"].eq("StandardScaler")
-                    & labels["Parameters"].astype(str).str.contains('"n_clusters": 3', regex=False)
-                ][["Ticker", "Cluster"]].drop_duplicates("Ticker")
-                if not default_labs.empty:
-                    default_labs = default_labs.rename(columns={"Ticker": "Mã CP"})
-                    default_labs["Cụm KMeans(3)"] = default_labs["Cluster"].map(lambda x: f"Cụm {int(x)}" if _lang == "vi" else f"Cluster {int(x)}")
-                    board_view = board_view.merge(default_labs[["Mã CP", "Cụm KMeans(3)"]], on="Mã CP", how="left")
+            if LP.exists():
+                try:
+                    _lbls = pd.read_csv(LP)
+                    default_labs = _lbls[
+                        _lbls["Algorithm"].eq("KMeans")
+                        & _lbls["Scaler"].eq("StandardScaler")
+                        & _lbls["Parameters"].astype(str).str.contains('"n_clusters": 3', regex=False)
+                    ][["Ticker", "Cluster"]].drop_duplicates("Ticker")
+                    if not default_labs.empty:
+                        default_labs = default_labs.rename(columns={"Ticker": "Mã CP"})
+                        default_labs["Cụm KMeans(3)"] = default_labs["Cluster"].map(lambda x: f"Cụm {int(x)}" if _lang == "vi" else f"Cluster {int(x)}")
+                        board_view = board_view.merge(default_labs[["Mã CP", "Cụm KMeans(3)"]], on="Mã CP", how="left")
+                except Exception:
+                    pass
 
             n_up = int(board_view["Trạng thái"].isin(["Tăng", "Trần"]).sum())
             n_flat = int(board_view["Trạng thái"].eq("Tham chiếu").sum())
@@ -473,6 +463,18 @@ if tab_board.open:
 # ==============================================================================
 if tab_cluster.open:
     with tab_cluster:
+        from sklearn.decomposition import PCA
+        from sklearn.preprocessing import RobustScaler, StandardScaler
+
+        cluster_ready = all(p.exists() for p in (FP, LP, PP)) or len(tickers) >= 4
+        features = labels = profiles = None
+        live_diagnostics: dict = {}
+        if cluster_ready:
+            try:
+                features, labels, profiles, live_diagnostics = _load_clustering_data()
+            except Exception:
+                cluster_ready = False
+
         if not cluster_ready or features is None or labels is None or profiles is None:
             render_empty_panel(
                 tr("Chưa có kết quả phân cụm", "No clustering results yet", _lang),

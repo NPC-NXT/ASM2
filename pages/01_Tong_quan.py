@@ -27,10 +27,7 @@ _dfmt = str(_prefs.get("date_format", "DD/MM/YYYY"))
 
 try:
     df = load_processed_cached()
-    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-    df["Close"] = pd.to_numeric(df["Close"], errors="coerce")
-    df["Volume"] = pd.to_numeric(df["Volume"], errors="coerce")
-    df = df.dropna(subset=["Ticker", "Date", "Close"]).sort_values(["Ticker", "Date"])
+    df = df.dropna(subset=["Ticker", "Date", "Close"])
 
     tickers = sorted(df["Ticker"].astype(str).unique())
     latest_date = df["Date"].max()

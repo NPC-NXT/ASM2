@@ -44,7 +44,11 @@ class MarketDataProvider:
         return get_hose_session_state(now, market_halted=market_halted)
 
     def load_research_data(self) -> pd.DataFrame:
-        """Read-only accessor for the untouched 43-ticker Research Data stream."""
+        """Read-only accessor for the untouched 43-ticker Research Data stream (cached for default path)."""
+        if self.research_path.resolve() == PROCESSED_PATH.resolve():
+            from src.data.cache import load_processed_cached
+
+            return load_processed_cached(self.research_path)
         return load_processed(self.research_path)
 
     def seed_trading_cache_from_research(
@@ -132,13 +136,33 @@ class MarketDataProvider:
             self.cache.append_bars(pd.DataFrame(bars_rows), market_mode=market_mode)
         return written
 
-    def sync_ticker_from_rest(self, ticker: str, *, date_from: str | None = None, date_to: str | None = None) -> dict[str, Any]:
+    def sync_ticker_from_rest(
+        self,
+        ticker: str,
+        *,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        resolution: str | None = None,
+        lookback_days: int = 3,
+        replace_bars: bool = False,
+    ) -> dict[str, Any]:
         """Sync one ticker from REST API into Trading Market Cache; logs failures safely."""
         sym = str(ticker).strip().upper()
         try:
             quote = self.rest_client.fetch_quote(sym)
             self.cache.upsert_quotes([quote])
-            if date_from and date_to:
+            if resolution:
+                bars, _ = self.rest_client.fetch_intraday_ohlcv(
+                    sym,
+                    resolution=resolution,
+                    lookback_days=lookback_days,
+                )
+                if not bars.empty:
+                    if replace_bars:
+                        self.cache.replace_bars_for_ticker(sym, bars, market_mode="REAL_MARKET_DATA")
+                    else:
+                        self.cache.append_bars(bars, market_mode="REAL_MARKET_DATA")
+            elif date_from and date_to:
                 bars, _ = self.rest_client.fetch_historical_ohlcv(sym, date_from, date_to)
                 self.cache.append_bars(bars, market_mode="REAL_MARKET_DATA")
             self.cache.log_sync(
@@ -156,6 +180,33 @@ class MarketDataProvider:
                 market_mode="REAL_MARKET_DATA",
                 status="ERROR",
                 message=f"Lỗi đồng bộ {sym}: {exc}",
+                secrets_to_mask=self.rest_client._secret_values(),
+            )
+            raise
+
+    def sync_board_from_rest(self, tickers: Iterable[str] | None = None) -> int:
+        """Batch-sync live quotes for the full HOSE watchlist in one fast brokerage API request."""
+        targets = list(tickers) if tickers is not None else self.active_universe_tickers()
+        prov_name = self.rest_client.config.provider if self.rest_client.config else "unconfigured"
+        try:
+            quotes = self.rest_client.fetch_quotes_batch(targets)
+            written = self.cache.upsert_quotes(quotes)
+            src = quotes[0]["source"] if quotes else prov_name
+            self.cache.log_sync(
+                provider=prov_name,
+                transport="REST_BATCH",
+                market_mode="REAL_MARKET_DATA",
+                status="REAL_TIME" if written > 0 else "UNAVAILABLE",
+                message=f"Đồng bộ bảng giá {written}/{len(targets)} mã HOSE ({src})",
+            )
+            return written
+        except MarketClientError as exc:
+            self.cache.log_sync(
+                provider=prov_name,
+                transport="REST_BATCH",
+                market_mode="REAL_MARKET_DATA",
+                status="ERROR",
+                message=f"Lỗi đồng bộ bảng giá: {exc}",
                 secrets_to_mask=self.rest_client._secret_values(),
             )
             raise
@@ -267,6 +318,12 @@ class MarketDataProvider:
 
     def active_universe_tickers(self) -> list[str]:
         """Return RESEARCH_TICKERS union any validated tickers added via Staging."""
+        if self.research_path.resolve() == PROCESSED_PATH.resolve():
+            from src.data.cache import get_active_universe_tickers_cached
+
+            cached = get_active_universe_tickers_cached(self.research_path)
+            if cached:
+                return sorted(set(RESEARCH_TICKERS) | set(cached))
         raw = self.load_research_data()
         if raw.empty or "Ticker" not in raw.columns:
             return list(RESEARCH_TICKERS)

@@ -269,6 +269,24 @@ class MarketDataCache:
             )
         return len(rows)
 
+    def replace_bars_for_ticker(
+        self,
+        ticker: str,
+        bars: pd.DataFrame,
+        *,
+        market_mode: str = "REAL_MARKET_DATA",
+    ) -> int:
+        """Replace cached OHLCV bars for one ticker & mode (e.g. when switching 1m/5m/1D timeframe)."""
+        sym = str(ticker).strip().upper()
+        if bars is None or bars.empty:
+            return 0
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM market_bars WHERE ticker = ? AND market_mode = ?",
+                (sym, market_mode),
+            )
+        return self.append_bars(bars, market_mode=market_mode)
+
     def get_bars(
         self,
         ticker: str,

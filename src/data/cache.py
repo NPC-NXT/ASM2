@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 import pandas as pd
 import streamlit as st
 
@@ -17,6 +18,9 @@ from src.features.risk_features import build_conditional_features
 from src.models.clustering import ClusteringRun, run_clustering
 from src.visualization.charts_3d import prepare_volatility_surface_matrix
 
+_PREWARM_STARTED = False
+_PREWARM_LOCK = threading.Lock()
+
 
 @st.cache_data(max_entries=8, show_spinner=False)
 def _load_processed_by_fingerprint(
@@ -24,13 +28,66 @@ def _load_processed_by_fingerprint(
     path: str,
 ) -> pd.DataFrame:
     _ = fingerprint
-    return load_processed(Path(path))
+    df = load_processed(Path(path))
+    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+    df["Ticker"] = df["Ticker"].astype("string").str.strip().str.upper()
+    for col in ("Open", "High", "Low", "Close", "Volume"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df.sort_values(["Ticker", "Date"], kind="stable").reset_index(drop=True)
 
 
 def load_processed_cached(path: str | Path = PROCESSED_PATH) -> pd.DataFrame:
-    """Load merged processed + staging dataset, cached by file mtime & size."""
+    """Load merged processed + staging dataset, pre-typed and pre-sorted, cached by file mtime & size."""
     fp = data_fingerprint(path, STAGING_PATH)
     return _load_processed_by_fingerprint(fp, str(path)).copy()
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def _active_universe_tickers_by_fingerprint(
+    fingerprint: tuple[int, int, int, int],
+    path: str,
+) -> tuple[str, ...]:
+    frame = _load_processed_by_fingerprint(fingerprint, path)
+    if frame.empty or "Ticker" not in frame.columns:
+        return ()
+    return tuple(sorted(frame["Ticker"].dropna().astype(str).unique().tolist()))
+
+
+def get_active_universe_tickers_cached(path: str | Path = PROCESSED_PATH) -> list[str]:
+    """Return sorted active HOSE + staged tickers from cached dataset (sub-millisecond)."""
+    try:
+        fp = data_fingerprint(path, STAGING_PATH)
+        return list(_active_universe_tickers_by_fingerprint(fp, str(path)))
+    except Exception:
+        return []
+
+
+def start_background_prewarm() -> None:
+    """Warm heavy CSV dataset & scikit-learn imports once in a daemon thread so first page click is instant."""
+    global _PREWARM_STARTED
+    if _PREWARM_STARTED:
+        return
+    with _PREWARM_LOCK:
+        if _PREWARM_STARTED:
+            return
+        _PREWARM_STARTED = True
+
+    def _worker() -> None:
+        try:
+            load_processed_cached()
+            get_active_universe_tickers_cached()
+            build_market_board_snapshot_cached()
+        except Exception:
+            pass
+        try:
+            import sklearn.decomposition  # noqa: F401
+            import sklearn.ensemble  # noqa: F401
+            import joblib  # noqa: F401
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name="hose-prewarm", daemon=True).start()
 
 
 @st.cache_data(max_entries=8, show_spinner=False)
@@ -138,6 +195,7 @@ def predict_ticker_up_prob_cached(
 
 def clear_data_caches() -> None:
     _load_processed_by_fingerprint.clear()
+    _active_universe_tickers_by_fingerprint.clear()
     _build_features_by_fingerprint.clear()
     _run_clustering_by_fingerprint.clear()
     _build_vol_surface_by_fingerprint.clear()
